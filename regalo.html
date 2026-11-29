@@ -1103,6 +1103,7 @@
 
       <label class="photo-toggle" id="photo-toggle"><span>Incluir imagen en la generación</span><input type="checkbox" id="chk-photo" checked><i class="sw"></i></label>
       <button class="letter-gen-btn" id="btn-gen" type="button">Generar imagen de la carta</button>
+      <a class="letter-gen-btn" id="btn-cartas" href="cartas.html" style="text-decoration:none;text-align:center;margin-top:.6rem">💌 Verla en Cartas diarias</a>
     </article>
   </section>
 
@@ -2351,6 +2352,7 @@
     quoteEl.classList.remove('shown');
     $('letter-photo').classList.remove('shown');
     $('btn-gen').classList.remove('shown');
+    { const bc = $('btn-cartas'); bc.classList.remove('shown'); bc.href = 'cartas.html?f=' + new Date(START_UTC + i * DAY_MS).toISOString().slice(0, 10); }
     $('photo-toggle').classList.remove('shown');
   }
   applyMessage(idxFor(todayES()));
@@ -2391,7 +2393,7 @@
           if (MESSAGES[activeIdx].photo) setTimeout(() => $('letter-photo').classList.add('shown'), reduceMotion ? 1 : 700);
           setTimeout(() => {
             if (activeIdx === MESSAGES.length - 1 && $('letter-photo').classList.contains('has-photo')) $('photo-toggle').classList.add('shown');
-            $('btn-gen').classList.add('shown');
+            $('btn-gen').classList.add('shown'); $('btn-cartas').classList.add('shown');
           }, reduceMotion ? 1 : 1100);
         }, reduceMotion ? 1 : 500);
       }
