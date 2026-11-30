@@ -9,7 +9,7 @@
   ===================================================================== */
   const FOTOS_DIR = 'fotos/';
   const FOTOS_ARCHIVOS = ``;   // ej.: foto1.jpg, foto2.png, foto3.jpg
-  const HOME_ORDER = ['sorpresa', 'cartas', 'musica', 'fechas', 'juntos', 'aniversarios', 'capsula'];   // orden de importancia en Inicio
+  const HOME_ORDER = ['sorpresa', 'adviento', 'cartas', 'musica', 'fechas', 'juntos', 'aniversarios', 'capsula'];   // orden de importancia en Inicio
   const URL_API = 'https://script.google.com/macros/s/AKfycbzim9NIUvePX36k1ejl9iBMWE8pl_A9PJi4XyF6OlsGNWv8XNpnMDrqFRkb0utQ9dxhPg/exec';
   const TZ_OFF = -6 * 3600 * 1000;      // America/El_Salvador (sin horario de verano)
   const LS = 'hub_v1';
@@ -189,7 +189,7 @@
   };
 
   /* ---------------- Navegación entre páginas ---------------- */
-  const PAGES = [['home', 'index.html', '🏠', 'Inicio'], ['regalo', 'regalo.html', '🎁', 'Regalo y calendario'], ['lugares', 'lugares.html', '📍', 'Lugares visitados'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['fechas', 'fechas.html', '📅', 'Fechas importantes'], ['cartas', 'cartas.html', '✉️', 'Cartas diarias'], ['linea', 'linea.html', '⏳', 'Línea de tiempo'], ['favoritos', 'favoritos.html', '♥', 'Favoritos'], ['metas', 'metas.html', '🌟', 'Sueños y metas', 0, 'metas'], ['capsulas', 'capsulas.html', '📮', 'Cápsulas del tiempo', 0, 'capsulas'], ['musica', 'musica.html', '🎵', 'Música', 0, 'musica'], ['retro', 'retro.html', '✨', 'Retrospectiva', 0, 'retro'], ['pend', 'pendientes.html', '📥', 'Pendientes', 'adm'], ['admin', 'admin.html', '🛠', 'Panel admin', 'adm']];
+  const PAGES = [['home', 'index.html', '🏠', 'Inicio'], ['adviento', 'adviento.html', '🎄', 'Calendario de adviento', 0, 'adviento'], ['regalo', 'regalo.html', '🎁', 'Regalo y calendario'], ['lugares', 'lugares.html', '📍', 'Lugares visitados'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['fechas', 'fechas.html', '📅', 'Fechas importantes'], ['cartas', 'cartas.html', '✉️', 'Cartas diarias'], ['linea', 'linea.html', '⏳', 'Línea de tiempo'], ['favoritos', 'favoritos.html', '♥', 'Favoritos'], ['metas', 'metas.html', '🌟', 'Sueños y metas', 0, 'metas'], ['capsulas', 'capsulas.html', '📮', 'Cápsulas del tiempo', 0, 'capsulas'], ['musica', 'musica.html', '🎵', 'Música', 0, 'musica'], ['retro', 'retro.html', '✨', 'Retrospectiva', 0, 'retro'], ['pend', 'pendientes.html', '📥', 'Pendientes', 'adm'], ['admin', 'admin.html', '🛠', 'Panel admin', 'adm']];
   const pageUrl = (n) => (PAGES.find((x) => x[0] === n) || PAGES[0])[1];
   function buildNav() {
     $('hb-nav').innerHTML = PAGES.filter(featOn).map((p) => '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (p[0] === PAGE ? 'cur' : '') + '"><span>' + p[2] + '</span>' + p[3] + '</a>').join('') + (FN().temas ? '<a role="button" tabindex="0" id="hb-nav-look"><span>🎨</span>Apariencia</a>' : '') + '<a role="button" tabindex="0" id="hb-nav-help"><span>🛠</span>Admin</a>';
@@ -212,7 +212,7 @@
     const s = PAGES.find((x) => x[0] === cur); $('hb-title').textContent = s ? s[3] : 'Inicio';
     document.title = (s ? s[3] + ' · ' : '') + 'Nuestro rincón';
     const v = view(); v.innerHTML = '<div class="hb-wrap" id="hb-w"></div>';
-    if (s && s[5] && !FN()[s[5]]) w0Off(); else ({ home: vHome, lugares: vLugares, fotos: vFotos, fechas: vFechas, cartas: vCartas, linea: vLinea, favoritos: vFavoritos, metas: vMetas, capsulas: vCapsulas, musica: vMusica, retro: vRetro, pend: vPend, admin: vAdmin })[cur]();
+    if (s && s[5] && !FN()[s[5]]) w0Off(); else ({ home: vHome, lugares: vLugares, fotos: vFotos, fechas: vFechas, cartas: vCartas, linea: vLinea, favoritos: vFavoritos, metas: vMetas, capsulas: vCapsulas, musica: vMusica, retro: vRetro, pend: vPend, admin: vAdmin, adviento: vAdviento })[cur]();
     v.scrollTop = 0;
   }
   const W = () => $('hb-w');
@@ -229,6 +229,11 @@
         if (D.habilitado_12) return '<div class="hb-card"><h3>🎁 Sorpresa del 12/12</h3><div class="hb-big">¡Ya está lista!</div><p>Ábrela cuando quieras.</p><button class="hb-btn" data-go="regalo" type="button">Abrir la sorpresa</button></div>';
         if (dias <= 30) return '<div class="hb-card"><h3>🎁 Sorpresa del 12/12</h3><div class="hb-big">' + (dias === 0 ? '¡Es hoy!' : dias === 1 ? 'Mañana' : 'Faltan ' + dias + ' días') + '</div><p>🔒 Se desbloqueará cuando llegue el momento.</p></div>';
         return '';
+      },
+      adviento: () => {
+        const t = todayStr(); if (!FN().adviento || (!admin && (t < '2026-12-01' || t > '2026-12-31'))) return '';
+        const n = t >= '2026-12-01' && t <= '2026-12-24' ? Number(t.slice(8)) : 0;
+        return '<div class="hb-card av-home"><h3>🎄 Calendario de adviento</h3><p>' + (n ? 'Hoy se abre la ventana del <b>' + n + '</b> 🎁' : t < '2026-12-01' ? '(Vista previa: aparece para ella el 1 de diciembre)' : 'Puedes volver a ver todas las ventanas 💖') + '</p><button class="hb-btn" data-go="adviento" type="button">🎄 Abrir el calendario</button></div>';
       },
       cartas: () => {
         const hoy = hoyCartas(), t = dispCartas().find((x) => x.fecha === hoy);
@@ -399,8 +404,9 @@
     const inRange = hoy >= CD.inicio && hoy <= CD.fin, base = (inRange ? hoy : CD.inicio).split('-').map(Number);
     const visto = (k) => { try { return localStorage.getItem('carta_vista_' + k) === '1'; } catch (e) { return false; } };
     const ya = (k) => FN().lecturas && visto(k);
-    calendar($('hb-c'), (k) => (k < CD.inicio || k > CD.fin ? '' : disp.has(k) ? (ya(k) ? '✅' : '💌') : k > hoy ? (admin ? '👀' : '🔒') : ''), (k) => {
+    calendar($('hb-c'), (k) => (k < CD.inicio || k > CD.fin ? '' : disp.has(k) ? (ya(k) ? '✅' : '💌') : (CD.bloqueadas || []).includes(k) ? '🔒' : k > hoy ? (admin ? '👀' : '🔒') : ''), (k) => {
       if (disp.has(k)) openCarta(k);
+      else if ((CD.bloqueadas || []).includes(k) && !admin) { window.FX && FX.lock(); toast('Esta carta se abrirá cuando yo la habilite 🔒'); }
       else if (admin && k >= CD.inicio && k <= CD.fin) { if (k > hoy) previewCarta(k); else editCarta(k); }
       else if (k > hoy && k >= CD.inicio && k <= CD.fin) toast('Esta carta se abre el ' + fmtDate(k));
       else if (k >= CD.inicio && k <= CD.fin) toast('Esta carta aún no está escrita');
@@ -412,7 +418,7 @@
     try {
       const j = await api('GET', { action: 'carta_dia', fecha: k });
       if (j && j.ok === true) {
-        if (j.bloqueada) { toast('Esta carta se abre el ' + fmtDate(k)); return; }
+        if (j.bloqueada) { window.FX && FX.lock(); toast(j.manual ? 'Esta carta se abrirá cuando yo la habilite 🔒' : 'Esta carta se abre el ' + fmtDate(k)); return; }
         if (j.vacia) { toast('Esta carta aún no está escrita'); return; }
         c = { fecha: k, titulo: j.titulo, texto: j.texto };
         if (!admin && FN().lecturas) api('POST', null, { action: 'carta_leida', fecha: k }).catch(() => {});
@@ -985,7 +991,7 @@
   }
 
   /* ================= v14 · interruptores, apariencia y secciones nuevas ================= */
-  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1 };
+  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1, adviento: 1 };
   function FN() {
     const f = Object.assign({}, FN_D), s = D && D.fn;
     if (s && typeof s === 'object') Object.keys(s).forEach((k) => { f[k] = s[k] === true || s[k] === 'TRUE' || s[k] === 1 || s[k] === 'true'; });
@@ -1163,7 +1169,7 @@
   }
 
   /* ---- Paneles de administración: Funciones y Estado del sistema ---- */
-  const FN_TXT = { estado: ['🩺 Estado del sistema', 'Panel para revisar que todo funcione.'], validar: ['🛡 Datos a prueba de idioma', 'Revisa y repara fechas y coordenadas.'], correo_carta: ['💌 Carta por correo', 'Envía el texto de la carta a las 8:00 a. m.'], hace_anio: ['🌅 Hace un año hoy', 'Recuerdo del día en Inicio.'], por_visitar: ['⭐ Lugares por visitar', 'Lista de lugares pendientes.'], metas: ['🌟 Sueños y metas', 'Lista de metas que se marcan.'], capsulas: ['📮 Cápsulas del tiempo', 'Mensajes que se abren en el futuro.'], musica: ['🎵 Música', 'Canción del día y playlist.'], retro: ['✨ Retrospectiva anual', 'Resumen del año desde el 1 de diciembre.'], album: ['📖 Álbum con historia', 'Fotos ordenadas mes a mes.'], aniv_mes: ['🎂 Aniversarios mensuales', 'Mini sorpresa cada mes.'], temas: ['🎨 Temas de temporada', 'Navidad, San Valentín y 12/12.'], barra: ['📱 Barra inferior (móvil)', 'Botones rápidos abajo.'], feedback: ['🔔 Sonido, vibración y toques', 'Efectos al tocar, abrir cartas y marcar favoritos.'], lecturas: ['👁 Saber si abre las cartas', 'Registra cuándo ella abre cada carta diaria.'] };
+  const FN_TXT = { estado: ['🩺 Estado del sistema', 'Panel para revisar que todo funcione.'], validar: ['🛡 Datos a prueba de idioma', 'Revisa y repara fechas y coordenadas.'], correo_carta: ['💌 Carta por correo', 'Envía el texto de la carta a las 8:00 a. m.'], hace_anio: ['🌅 Hace un año hoy', 'Recuerdo del día en Inicio.'], por_visitar: ['⭐ Lugares por visitar', 'Lista de lugares pendientes.'], metas: ['🌟 Sueños y metas', 'Lista de metas que se marcan.'], capsulas: ['📮 Cápsulas del tiempo', 'Mensajes que se abren en el futuro.'], musica: ['🎵 Música', 'Canción del día y playlist.'], retro: ['✨ Retrospectiva anual', 'Resumen del año desde el 1 de diciembre.'], album: ['📖 Álbum con historia', 'Fotos ordenadas mes a mes.'], aniv_mes: ['🎂 Aniversarios mensuales', 'Mini sorpresa cada mes.'], temas: ['🎨 Temas de temporada', 'Navidad, San Valentín y 12/12.'], barra: ['📱 Barra inferior (móvil)', 'Botones rápidos abajo.'], feedback: ['🔔 Sonido, vibración y toques', 'Efectos al tocar, abrir cartas y marcar favoritos.'], adviento: ['🎄 Calendario de adviento', 'Ventanas del 1 al 24 de diciembre.'], lecturas: ['👁 Saber si abre las cartas', 'Registra cuándo ella abre cada carta diaria.'] };
   function funcionesPanel() {
     const draw = () => {
       const f = FN(), cfg = D;
@@ -1240,7 +1246,7 @@
   const adRefresh = async () => { adData = null; await adBody(); };
   function adResumen(h, A) {
     const L = A.lec, E = A.est, hoy = hoyCartas();
-    const disp = L ? L.cartas.filter((c) => !c.futura && c.escrita) : [], leidas = disp.filter((c) => c.leida), hoyC = L && L.cartas.find((c) => c.fecha === hoy);
+    const disp = L ? L.cartas.filter((c) => !c.futura && c.escrita && !c.bloqueada) : [], leidas = disp.filter((c) => c.leida), hoyC = L && L.cartas.find((c) => c.fecha === hoy);
     const sin = disp.filter((c) => !c.leida).slice(-5).reverse();
     const sitioOff = E && E.sitio_bloqueado, pg = (E && E.paginas_bloqueadas) || [];
     h.innerHTML = '<div class="ad-grid">' +
@@ -1250,7 +1256,7 @@
       '<button class="ad-tile" type="button" data-go="sitio"><span>' + (E && E.habilitado_12 ? '🎁' : '🔒') + '</span><b>' + (E && E.habilitado_12 ? 'Desbloqueada' : 'Bloqueada') + '</b><small>sorpresa del 12/12</small></button></div>' +
       (sin.length ? '<div class="hb-card"><h3>👀 Cartas sin abrir</h3><p class="hb-small">Las últimas que ella aún no ha abierto:</p>' + sin.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo || 'Sin título') + '</small></button>').join('') + '</div>' : (L ? '<div class="hb-card"><p>✅ Ella ha abierto todas las cartas disponibles.</p></div>' : '')) +
       (!L ? '<div class="hb-card"><p>No se pudo leer el estado de las cartas. ' + (E ? '' : 'Revisa tu conexión. ') + '</p><button class="hb-btn" id="ad-r" type="button">Reintentar</button></div>' : '') +
-      '<div class="hb-card"><h3>⚡ Accesos rápidos</h3><div class="ad-quick"><button class="hb-btn" id="q-hoy" type="button">💌 Carta de hoy</button><button class="hb-btn" id="q-12" type="button">🎁 Sorpresa 12/12</button><button class="hb-btn" id="q-co" type="button">📬 Correos</button><button class="hb-btn" id="q-st" type="button">🩺 Estado</button><button class="hb-btn" id="q-pe" type="button">📥 Pendientes</button></div></div>';
+      '<div class="hb-card"><h3>⚡ Accesos rápidos</h3><div class="ad-quick"><button class="hb-btn" id="q-hoy" type="button">💌 Carta de hoy</button><button class="hb-btn" id="q-12" type="button">🎁 Sorpresa 12/12</button><button class="hb-btn" id="q-co" type="button">📬 Correos</button><button class="hb-btn" id="q-st" type="button">🩺 Estado</button><button class="hb-btn" id="q-pe" type="button">📥 Pendientes</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div></div>';
     h.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { adTab = b.dataset.go; ssSet('hb_adtab', adTab); vAdmin(); });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
     if ($('ad-r')) $('ad-r').onclick = adRefresh;
@@ -1259,13 +1265,13 @@
   function adCartas(h, A) {
     const L = A.lec; if (!L) { h.innerHTML = '<div class="hb-card"><p>No se pudo leer el calendario de cartas.</p><button class="hb-btn" id="ad-r" type="button">Reintentar</button></div>'; $('ad-r').onclick = adRefresh; return; }
     const by = {}; L.cartas.forEach((c) => { by[c.fecha] = c; });
-    const disp = L.cartas.filter((c) => !c.futura && c.escrita), leidas = disp.filter((c) => c.leida), fut = L.cartas.filter((c) => c.futura && c.escrita).length;
+    const disp = L.cartas.filter((c) => !c.futura && c.escrita && !c.bloqueada), leidas = disp.filter((c) => c.leida), fut = L.cartas.filter((c) => c.futura && c.escrita).length;
     const hoy = L.hoy, base = (hoy >= L.inicio && hoy <= L.fin ? hoy : L.inicio).split('-').map(Number);
     const rec = L.cartas.filter((c) => c.leida).sort((a, b) => (b.ultima || '').localeCompare(a.ultima || '')).slice(0, 6);
-    h.innerHTML = '<div class="hb-card"><h3>💌 Calendario de cartas</h3><p class="hb-small">' + fmtDate(L.inicio) + ' → ' + fmtDate(L.fin) + ' · <b>' + leidas.length + '</b> abiertas de ' + disp.length + ' disponibles · ' + fut + ' por llegar</p><p class="hb-small">✅ abierta · 💌 sin abrir · 👀 futura (solo tú la ves) · 🔒 sin escribir · toca un día para ver la carta</p><div id="ad-cal"></div></div>' +
+    h.innerHTML = '<div class="hb-card"><h3>💌 Calendario de cartas</h3><p class="hb-small">' + fmtDate(L.inicio) + ' → ' + fmtDate(L.fin) + ' · <b>' + leidas.length + '</b> abiertas de ' + disp.length + ' disponibles · ' + fut + ' por llegar</p><p class="hb-small">✅ abierta · 💌 sin abrir · 👀 futura (solo tú la ves) · 🔐 bloqueada por ti hasta habilitarla · 🔒 sin escribir · toca un día para ver la carta</p><div id="ad-cal"></div></div>' +
       '<div class="hb-card"><h3>🕘 Últimas lecturas</h3>' + (rec.length ? rec.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + ' · ' + esc(c.titulo || '') + '<small>' + (c.veces > 1 ? 'la abrió ' + c.veces + ' veces · ' : '') + 'última vez: ' + esc(fmtTs(c.ultima)) + '</small></button>').join('') : '<p class="hb-small">Todavía no hay lecturas registradas.</p>') + '</div>' +
-      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button></div>';
-    calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
+      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
+    calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.bloqueada) return '🔐'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
     $('ac-imp').onclick = () => { importCartas(); }; $('ac-reg').onclick = () => { location.href = 'regalo.html'; }; $('ac-ca').onclick = () => { location.href = 'cartas.html'; };
   }
@@ -1275,12 +1281,13 @@
     modal('<h3>Carta del ' + fmtDate(k) + '</h3><p class="hb-small">Cargando…</p>');
     const r = await adminPost('carta_leer', { fecha: k }); if (!r.ok) { closeModal(); if (r.error !== 'cancel') toast(errTxt(r)); return; }
     const L = adData && adData.lec, c = L && L.cartas.find((x) => x.fecha === k), fut = k > hoyCartas();
-    const st = c ? (fut ? '<span class="mc-chip no">👀 aún no llega a ella</span>' : c.leida ? '<span class="mc-chip ok">✅ abierta ' + (c.veces > 1 ? c.veces + ' veces' : '1 vez') + '</span>' : '<span class="mc-chip no">💌 sin abrir</span>') : '';
+    const st = c ? (c.bloqueada ? '<span class="mc-chip no">🔐 bloqueada hasta que la habilites</span>' : fut ? '<span class="mc-chip no">👀 aún no llega a ella</span>' : c.leida ? '<span class="mc-chip ok">✅ abierta ' + (c.veces > 1 ? c.veces + ' veces' : '1 vez') + '</span>' : '<span class="mc-chip no">💌 sin abrir</span>') : '';
     const reg = k >= '2026-11-11' && k <= '2026-12-12';
     modal('<h3>' + esc(r.titulo || 'Sin título') + '</h3><p class="hb-small">' + fmtDate(k) + ' ' + st + '</p>' + (c && c.leida ? '<p class="hb-small">Primera vez: ' + esc(fmtTs(c.primera)) + ' · Última: ' + esc(fmtTs(c.ultima)) + '</p>' : '') +
       '<div class="ad-prev">' + (String(r.texto || '').trim() ? String(r.texto).split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') : '<p class="hb-small">Esta carta aún no está escrita.</p>') + '</div>' +
-      '<div class="row"><button class="hb-btn ghost" id="pv-x" type="button">Cerrar</button><button class="hb-btn" id="pv-e" type="button">✎ Editar</button></div>' + (reg ? '<button class="hb-btn ghost" id="pv-r" type="button">🎁 Está también en el calendario del regalo</button>' : ''));
+      '<div class="row"><button class="hb-btn ghost" id="pv-x" type="button">Cerrar</button><button class="hb-btn" id="pv-e" type="button">✎ Editar</button></div><button class="hb-btn ghost" id="pv-b" type="button">' + (c && c.bloqueada ? '🔓 Habilitar esta carta' : '🔐 Bloquear hasta que yo la habilite') + '</button>' + (reg ? '<button class="hb-btn ghost" id="pv-r" type="button">🎁 Está también en el calendario del regalo</button>' : ''));
     $('pv-x').onclick = closeModal; $('pv-e').onclick = async () => { closeModal(); await editCarta(k); adRefresh(); };
+    $('pv-b').onclick = async () => { const j = await adminPost('carta_bloqueo', { fecha: k, bloquear: !(c && c.bloqueada) }); if (j.ok) { closeModal(); window.FX && ((c && c.bloqueada) ? FX.on() : FX.lock()); toast((c && c.bloqueada) ? '🔓 Carta habilitada' : '🔐 Carta bloqueada'); await loadCartas(); adRefresh(); if (cur === 'cartas') rerender(); } else if (j.error !== 'cancel') toast(errTxt(j)); };
     if ($('pv-r')) $('pv-r').onclick = () => { location.href = 'regalo.html'; };
   }
   async function toggleSorpresa() {
@@ -1335,6 +1342,78 @@
     $('aj-te').onchange = async () => { const v = $('aj-te').value, j = await adminPost('config_guardar', { tema: v }); if (j.ok) { D.tema = v; saveLocal(); applyLook(); toast('Guardado'); } else err(j); };
     [['ad-pa', 'anim'], ['ad-pv', 'vib'], ['ad-ps', 'sonido']].forEach((x) => { $(x[0]).onclick = () => { const cur0 = x[1] === 'sonido' ? prefs().sonido !== false : prefs()[x[1]]; setPref(x[1], !cur0); adBody(); }; });
     $('ad-pt').onclick = () => { if (window.FX) { FX.ok(); } else buzz([20, 40, 20]); }; $('ad-ap').onclick = aparienciaPanel;
+  }
+
+  /* ================= v15.1 · CALENDARIO DE ADVIENTO (adviento.html) ================= */
+  const ADV_TIPOS = { recuerdo: ['📸', 'Recuerdo'], voz: ['🎙', 'Nota de voz'], salida: ['💃', 'Salida'], musica: ['🎵', 'Música'], plan: ['🎬', 'Plan a distancia'], carta: ['💌', 'Mini carta'] };
+  let AV = { ok: false, hoy: '', dias: [] }, avBusy = false;
+  const advFecha = (n) => '2026-12-' + (n < 10 ? '0' : '') + n;
+  async function avLoad(force) {
+    if (avBusy) return; avBusy = true;
+    try {
+      const j = admin ? await adminPost('adviento_listar', {}) : await api('GET', { action: 'adviento' });
+      if (j && j.ok === true && Array.isArray(j.dias)) { AV = Object.assign({}, j, { ok: true }); try { localStorage.setItem('hub_adv', JSON.stringify(j)); } catch (e) {} }
+    } catch (e) {}
+    avBusy = false;
+  }
+  function vAdviento() {
+    const w = W();
+    if (!AV.ok) { try { const c = JSON.parse(localStorage.getItem('hub_adv') || 'null'); if (c && c.dias && !admin) AV = Object.assign({}, c, { ok: false }); } catch (e) {} }
+    const hoy = AV.hoy || todayStr(), dias = AV.dias.length ? AV.dias : Array.from({ length: 24 }, (_, i) => ({ dia: i + 1, estado: 'pronto' }));
+    const hoyN = hoy >= '2026-12-01' && hoy <= '2026-12-24' ? Number(hoy.slice(8)) : 0;
+    w.innerHTML = '<div class="hb-card av-head"><h3>🎄 Calendario de adviento</h3><p>' + (hoy < '2026-12-01' ? 'Empieza el 1 de diciembre. Cada día se abre una sorpresa nueva (faltan ' + pl(daysBetween(hoy, '2026-12-01'), 'día', 'días') + ').' : hoy > '2026-12-24' ? 'Ya se abrieron todas las ventanas. Puedes volver a verlas cuando quieras. 💖' : 'Hoy puedes abrir la ventana del ' + hoyN + ' 🎁') + '</p>' + (admin ? '<p class="hb-small">Modo admin: toca cualquier ventana para ver su vista previa o editarla. 🔒 = bloqueada a mano · 👀 = aún no llega · ✎ = vacía.</p>' : '') + '</div><div class="av-grid" id="av-g"></div>';
+    $('av-g').innerHTML = dias.map((d) => {
+      const n = d.dia, st = d.estado, open = st === 'abierto', t = open || admin ? ADV_TIPOS[d.tipo] : null;
+      let ic = open ? (t ? t[0] : '🎁') : st === 'bloqueado' ? '🔒' : st === 'pronto' ? (admin ? '✎' : '✨') : (admin ? '👀' : '🎁');
+      return '<button type="button" class="av-door ' + st + (n === hoyN ? ' hoy' : '') + '" data-n="' + n + '" aria-label="Ventana ' + n + ' de diciembre"><b>' + n + '</b><span>' + ic + '</span></button>';
+    }).join('');
+    $('av-g').querySelectorAll('.av-door').forEach((b) => b.addEventListener('click', () => avOpen(Number(b.dataset.n))));
+    if (!AV.ok || admin) avLoad().then(() => { if (cur === 'adviento' && $('av-g')) { const sig = JSON.stringify(AV.dias); if (sig !== vAdviento.sig) { vAdviento.sig = sig; vAdviento(); } } });
+  }
+  function embedUrl(u) {
+    u = String(u || ''); let m;
+    if ((m = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/.exec(u))) return { src: 'https://open.spotify.com/embed/' + m[1] + '/' + m[2], h: m[1] === 'track' || m[1] === 'episode' ? 152 : 352 };
+    if ((m = /^https:\/\/(?:www\.|m\.)?youtube\.com\/watch\?(?:[^#]*&)?v=([\w-]{11})/.exec(u)) || (m = /^https:\/\/youtu\.be\/([\w-]{11})/.exec(u)) || (m = /^https:\/\/(?:www\.)?youtube\.com\/(?:shorts|embed)\/([\w-]{11})/.exec(u))) return { src: 'https://www.youtube-nocookie.com/embed/' + m[1], h: 232 };
+    if ((m = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)/.exec(u)) || (m = /^https:\/\/drive\.google\.com\/open\?id=([\w-]+)/.exec(u))) return { src: 'https://drive.google.com/file/d/' + m[1] + '/preview', h: 120 };
+    return null;
+  }
+  const avBody = (r) => {
+    const t = ADV_TIPOS[r.tipo] || ADV_TIPOS.carta, e = embedUrl(r.url), url = /^https:\/\//.test(r.url || '') ? r.url : '';
+    let h = '<div class="av-tipo">' + t[0] + ' ' + t[1] + '</div><h3>' + esc(r.titulo || 'Sorpresa del día') + '</h3>';
+    if (r.foto) h += '<img class="av-img" alt="" src="' + esc(src(r.foto)) + '">';
+    if (r.tipo === 'voz' && url && /\.(mp3|m4a|ogg|wav)(\?|$)/i.test(url)) h += '<audio controls preload="none" src="' + esc(url) + '" style="width:100%"></audio>';
+    else if (e) h += '<iframe class="av-emb" src="' + esc(e.src) + '" height="' + e.h + '" loading="lazy" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="no-referrer" title="Reproductor"></iframe>';
+    if (r.texto) h += '<div class="av-txt">' + String(r.texto).split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>';
+    if (url) h += '<a class="hb-btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">' + (r.tipo === 'musica' ? '▶ Abrir la canción' : r.tipo === 'plan' ? '🎬 Abrir el plan' : r.tipo === 'voz' ? '🎙 Abrir el audio' : '🔗 Abrir') + '</a>' + (e ? '<p class="hb-small">Si no suena aquí, ábrela con el botón.</p>' : '');
+    return h;
+  };
+  async function avOpen(n) {
+    const d = AV.dias.find((x) => x.dia === n) || { estado: 'pronto' };
+    if (!admin) {
+      if (d.estado === 'cerrado') { window.FX && FX.lock(); toast('Esta ventana se abre el ' + n + ' de diciembre 🎁'); return; }
+      if (d.estado === 'bloqueado') { window.FX && FX.lock(); toast('Esta sorpresa se abrirá muy pronto 🔒'); return; }
+      if (d.estado === 'pronto') { toast('Estoy preparando algo especial para este día ✨'); return; }
+    }
+    modal('<p class="hb-small">Abriendo la ventana ' + n + '…</p>');
+    const r = admin ? await adminPost('adviento_leer', { dia: n }) : await api('GET', { action: 'adviento_dia', dia: n }).catch(() => null);
+    if (!r || r.ok !== true) { closeModal(); if (!r || r.error !== 'cancel') toast('No se pudo abrir. Revisa tu conexión.'); return; }
+    if (r.cerrado || r.bloqueado || r.pronto) { closeModal(); toast(r.pronto ? 'Estoy preparando algo especial ✨' : 'Todavía no se puede abrir 🔒'); return; }
+    window.FX && FX.open();
+    const fut = advFecha(n) > (AV.hoy || todayStr());
+    modal('<div class="av-card">' + (admin ? '<p class="hb-small">' + (r.bloqueado ? '🔒 Bloqueada a mano' : fut ? '👀 Aún no llega a ella' : '✅ Ya visible para ella') + '</p>' : '') + avBody(r) + '<div class="row">' + (admin ? '<button class="hb-btn ghost" id="av-e" type="button">✎ Editar</button><button class="hb-btn ghost" id="av-b" type="button">' + (r.bloqueado ? '🔓 Habilitar' : '🔒 Bloquear') + '</button>' : '') + '<button class="hb-btn" id="av-x" type="button">Cerrar</button></div></div>');
+    $('av-x').onclick = closeModal; hydrate();
+    if (admin) { $('av-e').onclick = () => avEdit(n, r); $('av-b').onclick = async () => { const j = await adminPost('adviento_guardar', Object.assign({}, r, { dia: n, bloqueado: !r.bloqueado })); if (j.ok) { closeModal(); window.FX && (r.bloqueado ? FX.on() : FX.lock()); await avLoad(); vAdviento(); } else if (j.error !== 'cancel') toast(errTxt(j)); }; }
+  }
+  const ADV_IDEAS = { recuerdo: 'Cuenta por qué te encanta ese momento.', voz: 'Pega el enlace del audio (Drive o .mp3) y escribe qué le dices.', salida: 'Solo recordatorio: ¡hoy salimos!', musica: 'Enlace de Spotify o YouTube + la frase de por qué te recuerda a ella.', plan: 'Enlace a película sincronizada (Teleparty) o juego en línea.', carta: 'Ej.: “5 cosas que me gustan de ti” o una promesa para el próximo año.' };
+  function avEdit(n, r) {
+    r = r || {};
+    modal('<h3>🎄 Ventana ' + n + ' de diciembre</h3><label>Tipo<select class="hb-in" id="ae-t">' + Object.keys(ADV_TIPOS).map((k) => '<option value="' + k + '"' + ((r.tipo || 'carta') === k ? ' selected' : '') + '>' + ADV_TIPOS[k][0] + ' ' + ADV_TIPOS[k][1] + '</option>').join('') + '</select></label><p class="hb-small" id="ae-h"></p>' +
+      '<label>Título<input class="hb-in" id="ae-ti" maxlength="120" value="' + esc(r.titulo || '') + '"></label><label>Texto<textarea class="hb-in" id="ae-x" rows="6" maxlength="3000">' + esc(r.texto || '') + '</textarea></label>' +
+      '<label>Enlace (https://…) — Spotify, YouTube, Drive, Teleparty…<input class="hb-in" id="ae-u" inputmode="url" maxlength="900" value="' + esc(r.url || '') + '"></label><label>Foto (nombre en fotos/, ej. foto3.jpg)<input class="hb-in" id="ae-f" maxlength="200" value="' + esc(r.foto || '') + '"></label>' + swH('ae-b', !!r.bloqueado, '🔒 Bloqueada hasta que yo la habilite', r.bloqueado ? 'SÍ' : 'NO') + '<div class="err" id="ae-e"></div><div class="row"><button class="hb-btn ghost" id="ae-c" type="button">Cancelar</button><button class="hb-btn" id="ae-g" type="button">Guardar</button></div>');
+    const hint = () => { $('ae-h').textContent = '💡 ' + ADV_IDEAS[$('ae-t').value]; }; hint(); $('ae-t').onchange = hint;
+    let blq = !!r.bloqueado; $('ae-b').onclick = () => { blq = !blq; $('ae-b').classList.toggle('on', blq); $('ae-b').setAttribute('aria-checked', blq); $('ae-b').querySelector('small').textContent = blq ? 'SÍ' : 'NO'; };
+    $('ae-c').onclick = closeModal;
+    $('ae-g').onclick = async () => { const j = await adminPost('adviento_guardar', { dia: n, tipo: $('ae-t').value, titulo: $('ae-ti').value.trim(), texto: $('ae-x').value, url: $('ae-u').value.trim(), foto: $('ae-f').value.trim(), bloqueado: blq }); if (j.ok) { closeModal(); window.FX && FX.ok(); toast('Ventana guardada'); await avLoad(); if (cur === 'adviento') vAdviento(); else if (cur === 'admin') adRefresh(); } else $('ae-e').textContent = j.error === 'url' ? 'El enlace debe empezar con https://' : errTxt(j); };
   }
 
   /* ---------------- Ayuda y arranque ---------------- */

@@ -234,3 +234,23 @@ html.no-anim .fx-rip, html.no-anim .fx-heart { display: none; }
 .ad-acc.libre { border-color: #ff5a7a; box-shadow: 0 0 0 1px rgba(255,90,122,.35); }
 .hb-cal button.has[data-i="✅"] { border-color: #4ade80; background: rgba(74,222,128,.12); }
 .hb-cal button.has[data-i="👀"] { border-style: dashed; }
+
+/* ===== v15.1 · adviento ===== */
+.av-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .55rem; }
+@media (min-width: 720px) { .av-grid { grid-template-columns: repeat(6, 1fr); } }
+.av-door { position: relative; aspect-ratio: 1 / 1.1; border-radius: 14px; border: 1px solid rgba(212,175,55,.45); background: linear-gradient(160deg, rgba(160,20,40,.55), rgba(20,90,50,.45)); color: var(--ivory); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; cursor: pointer; font-family: 'Montserrat', sans-serif; transition: transform .12s ease, box-shadow .25s ease; }
+.av-door b { font: 700 1.35rem 'Cormorant Garamond', serif; color: var(--gold-light); }
+.av-door span { font-size: 1.15rem; }
+.av-door:active { transform: scale(.94); }
+.av-door.abierto { box-shadow: 0 0 14px rgba(212,175,55,.45); border-color: var(--gold); }
+.av-door.cerrado, .av-door.pronto { opacity: .6; }
+.av-door.bloqueado { opacity: .5; filter: grayscale(.5); }
+.av-door.hoy { outline: 2px solid var(--passion-red); animation: avPulse 1.8s ease-in-out infinite; opacity: 1; }
+@keyframes avPulse { 50% { box-shadow: 0 0 18px rgba(255,90,122,.7); } }
+.av-tipo { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--gold-light); }
+.av-card h3 { margin: .2rem 0 .6rem; }
+.av-img { width: 100%; max-height: 38vh; object-fit: cover; border-radius: 12px; margin-bottom: .6rem; }
+.av-emb { width: 100%; border: 0; border-radius: 12px; margin-bottom: .6rem; background: rgba(255,255,255,.05); }
+.av-txt { max-height: 34vh; overflow: auto; margin-bottom: .6rem; } .av-txt p { margin: 0 0 .7rem; line-height: 1.5; }
+.hb-cal button.has[data-i="🔐"] { border-color: #ff5a7a; background: rgba(255,90,122,.12); }
+.av-home { border-color: var(--gold); background: linear-gradient(160deg, rgba(160,20,40,.28), rgba(20,90,50,.22)); }
