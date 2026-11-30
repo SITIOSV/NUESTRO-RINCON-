@@ -31,7 +31,7 @@
 #intro-cal {
   position: fixed; inset: 0; z-index: 60; background: #000; overflow: hidden;
   /* Red de seguridad: si el script fallara, el telón se retira solo a los 16 s */
-  animation: introFailsafe .01s linear 16s forwards;
+  animation: introFailsafe .01s linear 26s forwards;
 }
 @keyframes introFailsafe { to { visibility: hidden; pointer-events: none; } }
 #intro-cal.leaving { transition: opacity 1.1s ease; opacity: 0; pointer-events: none; }
@@ -108,6 +108,7 @@
   <div class="cal-flash" id="cal-flash"></div>
   <button id="intro-skip" type="button" aria-label="Saltar la introducción">Saltar ›</button>
 </div>
+<script src="variedad.js"></script>
 <script src="intro.js"></script>
 <script src="busy.js"></script>
 <script src="fx.js"></script>

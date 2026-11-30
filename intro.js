@@ -13,7 +13,7 @@
     } catch (e) { const d = new Date(Date.now() - 6 * 3600 * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
   }
   const startUTC = () => Date.UTC(2026, 10, 11);
-  const lastUTC = () => Date.UTC(2026, 11, 12);
+  const lastUTC = () => Date.UTC(2027, 11, 31);   // v15: funciona todo 2027
   const todayUTC = () => fallbackToday();
 
   let sharedTickCtx = null;   // un solo AudioContext para los "clip" (la simulación repite la intro varias veces)
@@ -75,7 +75,15 @@
         setTimeout(() => { root.classList.add('gone'); S.introActive = false; resolveFn(); }, quick ? 900 : 1700)
       ];
     }
-    $('intro-skip').addEventListener('click', () => leave(true));
+    // Final del día: un "te amo" distinto (40 textos) con una escena distinta (20), según la fecha
+    let finStarted = false;
+    function fin() {
+      if (finStarted || finished) return; finStarted = true;
+      if (!window.Finale || FNc.intro_final === false) { leave(false); return; }
+      const dd = new Date(t), txt = dd.getUTCDate() + ' de ' + MONTHS_UP[dd.getUTCMonth()].toLowerCase() + ' de ' + dd.getUTCFullYear();
+      window.Finale.play(t, document.body, { fechaTxt: txt }).then(() => leave(true)).catch(() => leave(true));
+    }
+    $('intro-skip').addEventListener('click', () => { if (finStarted) return; leave(true); });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !finished) leave(true); });
 
     // "clip, clip, clip": cada día se sombrea con un tic hasta llegar a la fecha de hoy
@@ -101,7 +109,7 @@
       for (let i = 0; i < tIdx; i++) timers.push(setTimeout(() => { if (finished) return; dayCells[i].classList.add('past'); clip(false); }, g0 + i * gp));
       const tEnd = g0 + tIdx * gp + 300;
       timers.push(setTimeout(() => { if (finished) return; clip(true); rig.classList.add('lit'); const E = EXP(); if (E && E.chime) { try { E.chime(); } catch (e) {} } }, tEnd));
-      timers.push(setTimeout(() => leave(false), tEnd + 2600));
+      timers.push(setTimeout(() => fin(), tEnd + 1200));
       return done;
     }
 
@@ -137,13 +145,16 @@
     const fade = $('cal-fade'); if (fade) anims.push(fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1400, fill: 'forwards', easing: 'ease-out' }));
     timers.push(setTimeout(() => rig.classList.add('lit'), dur * 0.66));
     timers.push(setTimeout(() => { const E = EXP(); if (E && E.chime) { try { E.chime(); } catch (e) {} } }, dur * 0.88));
-    timers.push(setTimeout(() => leave(false), dur - 150));
+    timers.push(setTimeout(() => fin(), dur - 150));
     return done;
   }
 
 
   const root = $('intro-cal');
+  const FNc = (() => { try { return (JSON.parse(localStorage.getItem('hub_v1') || '{}').fn) || {}; } catch (e) { return {}; } })();
+  if (FNc.intro_calendario === false && root) { root.classList.add('gone'); return; }
   let visto = false; try { visto = sessionStorage.getItem('intro_visto') === '1'; } catch (e) {}
+  try { if (/[?&]intro=1\b/.test(location.search)) visto = false; } catch (e) {}
   if (!root) return;
   if (visto) { root.classList.add('gone'); return; }          // al volver al Inicio dentro de la misma visita no se repite
   runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem('intro_visto', '1'); } catch (e) {} });

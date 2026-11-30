@@ -175,7 +175,13 @@
   async function adminPost(action, data, force) {
     const clave = await askKey(!!ESTRICTAS[action], !!force); if (!clave) return { ok: false, error: 'cancel' };
     try {
-      const j = await api('POST', null, Object.assign({ action, clave }, data));
+      let j = await api('POST', null, Object.assign({ action, clave }, data));
+      if (j && j.error === 'clave_requerida') {   // en modo libre esta función no está habilitada: pide la contraseña real
+        adminKey = ''; ssSet('hb_key', '');
+        toast('Esta función no está habilitada en acceso libre. Pon la contraseña.');
+        const k2 = await askKey(true, true); if (!k2) return { ok: false, error: 'cancel' };
+        j = await api('POST', null, Object.assign({ action, clave: k2 }, data));
+      }
       if (j && j.error === 'clave') { adminKey = ''; ssSet('hb_key', ''); }
       return j || { ok: false, error: 'red' };
     } catch (e) { return { ok: false, error: 'red' }; }
@@ -189,7 +195,7 @@
   };
 
   /* ---------------- Navegación entre páginas ---------------- */
-  const PAGES = [['home', 'index.html', '🏠', 'Inicio'], ['adviento', 'adviento.html', '🎄', 'Calendario de adviento', 0, 'adviento'], ['regalo', 'regalo.html', '🎁', 'Regalo y calendario'], ['lugares', 'lugares.html', '📍', 'Lugares visitados'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['fechas', 'fechas.html', '📅', 'Fechas importantes'], ['cartas', 'cartas.html', '✉️', 'Cartas diarias'], ['linea', 'linea.html', '⏳', 'Línea de tiempo'], ['favoritos', 'favoritos.html', '♥', 'Favoritos'], ['metas', 'metas.html', '🌟', 'Sueños y metas', 0, 'metas'], ['capsulas', 'capsulas.html', '📮', 'Cápsulas del tiempo', 0, 'capsulas'], ['musica', 'musica.html', '🎵', 'Música', 0, 'musica'], ['retro', 'retro.html', '✨', 'Retrospectiva', 0, 'retro'], ['pend', 'pendientes.html', '📥', 'Pendientes', 'adm'], ['admin', 'admin.html', '🛠', 'Panel admin', 'adm']];
+  const PAGES = [['home', 'index.html', '🏠', 'Inicio'], ['adviento', 'adviento.html', '🎄', 'Calendario de adviento', 0, 'adviento'], ['regalo', 'regalo.html', '🎁', 'Regalo y calendario'], ['lugares', 'lugares.html', '📍', 'Lugares visitados'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['fechas', 'fechas.html', '📅', 'Fechas importantes'], ['cartas', 'cartas.html', '✉️', 'Cartas diarias'], ['linea', 'linea.html', '⏳', 'Línea de tiempo'], ['favoritos', 'favoritos.html', '♥', 'Favoritos'], ['metas', 'metas.html', '🌟', 'Sueños y metas', 0, 'metas'], ['capsulas', 'capsulas.html', '📮', 'Cápsulas del tiempo', 0, 'capsulas'], ['musica', 'musica.html', '🎵', 'Música', 0, 'musica'], ['retro', 'retro.html', '✨', 'Retrospectiva', 0, 'retro'], ['resumen', 'resumen.html', '✨', 'Nuestro año', 0, 'resumen'], ['pend', 'pendientes.html', '📥', 'Pendientes', 'adm'], ['admin', 'admin.html', '🛠', 'Panel admin', 'adm']];
   const pageUrl = (n) => (PAGES.find((x) => x[0] === n) || PAGES[0])[1];
   function buildNav() {
     $('hb-nav').innerHTML = PAGES.filter(featOn).map((p) => '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (p[0] === PAGE ? 'cur' : '') + '"><span>' + p[2] + '</span>' + p[3] + '</a>').join('') + (FN().temas ? '<a role="button" tabindex="0" id="hb-nav-look"><span>🎨</span>Apariencia</a>' : '') + '<a role="button" tabindex="0" id="hb-nav-help"><span>🛠</span>Admin</a>';
@@ -197,7 +203,7 @@
     const lk = $('hb-nav-look'); if (lk) { lk.addEventListener('click', () => { toggleNav(false); aparienciaPanel(); }); lk.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNav(false); aparienciaPanel(); } }); }
     h.addEventListener('click', go); h.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   }
-  function toggleNav(on) { $('hb-nav').classList.toggle('on', on); $('hb-scrim').classList.toggle('on', on); $('hb-burger').setAttribute('aria-expanded', on ? 'true' : 'false'); }
+  function toggleNav(on) { $('hb-nav').classList.toggle('on', on); $('hb-scrim').classList.toggle('on', on); $('hb-burger').setAttribute('aria-expanded', on ? 'true' : 'false'); $('hb-burger').textContent = on ? '✕' : '☰'; }
   function closeHub() { location.href = 'regalo.html'; }
   /* Cambia de sección: si es la página actual solo se redibuja; si no, se abre su propio HTML. */
   function goto(name) {
@@ -212,7 +218,7 @@
     const s = PAGES.find((x) => x[0] === cur); $('hb-title').textContent = s ? s[3] : 'Inicio';
     document.title = (s ? s[3] + ' · ' : '') + 'Nuestro rincón';
     const v = view(); v.innerHTML = '<div class="hb-wrap" id="hb-w"></div>';
-    if (s && s[5] && !FN()[s[5]]) w0Off(); else ({ home: vHome, lugares: vLugares, fotos: vFotos, fechas: vFechas, cartas: vCartas, linea: vLinea, favoritos: vFavoritos, metas: vMetas, capsulas: vCapsulas, musica: vMusica, retro: vRetro, pend: vPend, admin: vAdmin, adviento: vAdviento })[cur]();
+    if (s && s[5] && !FN()[s[5]]) w0Off(); else ({ home: vHome, lugares: vLugares, fotos: vFotos, fechas: vFechas, cartas: vCartas, linea: vLinea, favoritos: vFavoritos, metas: vMetas, capsulas: vCapsulas, musica: vMusica, retro: vRetro, pend: vPend, admin: vAdmin, adviento: vAdviento, resumen: vResumen })[cur]();
     v.scrollTop = 0;
   }
   const W = () => $('hb-w');
@@ -224,6 +230,7 @@
     const w = W();
     const cards = {
       sorpresa: () => {   // la sorpresa del 12/12: se ve su estado y lleva directo al regalo
+        if (!FN().tarjeta_sorpresa) return '';
         const t = todayStr(), y = Number(t.slice(0, 4)); let k = y + '-12-12'; if (k < t) k = (y + 1) + '-12-12';
         const dias = daysTo(k);
         if (D.habilitado_12) return '<div class="hb-card"><h3>🎁 Sorpresa del 12/12</h3><div class="hb-big">¡Ya está lista!</div><p>Ábrela cuando quieras.</p><button class="hb-btn" data-go="regalo" type="button">Abrir la sorpresa</button></div>';
@@ -241,13 +248,14 @@
         return '<div class="hb-card"><h3>💌 Carta de hoy</h3><p><b>' + esc(t.titulo || 'Para ti') + '</b></p><button class="hb-btn" data-act="carta" type="button">Leer la carta de hoy</button> <button class="hb-btn ghost" data-go="cartas" type="button">Ver todas</button></div>';
       },
       fechas: () => {
+        if (!FN().tarjeta_fechas) return '';
         const n = upcoming(40).filter((a) => a.tipo === 'f' && a.dias <= HOME_AVISO_DIAS).slice(0, 3);
         if (!n.length) return '';
         return '<div class="hb-card"><h3>📅 Fechas importantes</h3>' + n.map((a) => '<p><b>' + esc(a.titulo) + '</b> · ' + fmtDate(a.k) + ' · ' + cuando(a.dias) + '</p>').join('') + '<button class="hb-btn ghost" data-go="fechas" type="button">Ver fechas</button></div>';
       },
       musica: () => { if (!FN().musica) return ''; const c = cancionDelDia(); return c ? '<div class="hb-card"><h3>🎶 Canción del día</h3>' + songHtml(c) + '</div>' : ''; },
       capsula: () => { if (!FN().capsulas) return ''; const L = (D.capsulas || []).filter((c) => daysTo(c.abre) <= 0); return L.length ? '<div class="hb-card"><h3>📮 Una cápsula te espera</h3><p>' + esc(L[0].titulo) + '</p><button class="hb-btn" data-go="capsulas" type="button">Abrir cápsulas</button></div>' : ''; },
-      juntos: () => '<div class="hb-card" id="hb-juntos"></div>',
+      juntos: () => FN().contador ? '<div class="hb-card" id="hb-juntos"></div>' : '',
       aniversarios: () => {
         if (!startParts()) return '';
         const n = nextAnniv(1)[0], p = pastAnniv(), last = p[p.length - 1];
@@ -421,7 +429,7 @@
         if (j.bloqueada) { window.FX && FX.lock(); toast(j.manual ? 'Esta carta se abrirá cuando yo la habilite 🔒' : 'Esta carta se abre el ' + fmtDate(k)); return; }
         if (j.vacia) { toast('Esta carta aún no está escrita'); return; }
         c = { fecha: k, titulo: j.titulo, texto: j.texto };
-        if (!admin && FN().lecturas) api('POST', null, { action: 'carta_leida', fecha: k }).catch(() => {});
+        if ((!admin || quienEs() === 'ella') && FN().lecturas) api('POST', null, { action: 'carta_leida', fecha: k }).catch(() => {});
         try { const cc = cartaCache(); cc[k] = { titulo: c.titulo, texto: c.texto }; localStorage.setItem('hub_cartas', JSON.stringify(cc)); } catch (e) {}
       } else throw new Error('x');
     } catch (e) { const g = cartaCache()[k]; if (!g) { toast('Sin conexión y esta carta no se ha abierto antes'); return; } c = { fecha: k, titulo: g.titulo, texto: g.texto }; }
@@ -437,6 +445,7 @@
       '<div class="vrow"><button class="hb-btn" id="l-fav" type="button">' + (fav ? '♥ Favorita' : '♡ Favorita') + '</button><button class="hb-btn ghost" id="l-prev" type="button"' + (i > 0 ? '' : ' disabled') + '>‹ Anterior</button><button class="hb-btn ghost" id="l-next" type="button"' + (i >= 0 && i < list.length - 1 ? '' : ' disabled') + '>Siguiente ›</button><button class="hb-btn ghost hb-adm" id="l-ed" type="button">✎ Editar</button></div></div>';
     L.classList.add('on'); L.setAttribute('aria-hidden', 'false'); L.scrollTop = 0; window.FX && FX.open();
     if (c.fecha >= '2026-11-11' && c.fecha <= '2026-12-12') { const rw = document.createElement('div'); rw.className = 'vrow'; rw.innerHTML = '<a class="hb-btn ghost" style="text-decoration:none" href="regalo.html">🎁 También está en el calendario del regalo</a>'; const pp = L.querySelector('.lpaper'); if (pp) pp.appendChild(rw); }
+    if (FN().respuestas) { const rw2 = document.createElement('div'); rw2.className = 'vrow'; rw2.innerHTML = '<button class="hb-btn" id="l-rs" type="button">💬 Responderte</button>'; const pp2 = L.querySelector('.lpaper'); if (pp2) pp2.appendChild(rw2); $('l-rs').onclick = () => responderModal('carta', c.fecha); }
     $('l-x').onclick = closeCarta; $('l-fav').onclick = () => toggleFavCarta(c);
     if (i > 0) $('l-prev').onclick = () => openCarta(list[i - 1].fecha);
     if (i >= 0 && i < list.length - 1) $('l-next').onclick = () => openCarta(list[i + 1].fecha);
@@ -991,13 +1000,14 @@
   }
 
   /* ================= v14 · interruptores, apariencia y secciones nuevas ================= */
-  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1, adviento: 1 };
+  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1, adviento: 1, respuestas: 1, resumen: 1, intro_calendario: 1, intro_final: 1, regalo_calendario: 0, contador: 1, tarjeta_fechas: 1, tarjeta_sorpresa: 1 };
   function FN() {
     const f = Object.assign({}, FN_D), s = D && D.fn;
     if (s && typeof s === 'object') Object.keys(s).forEach((k) => { f[k] = s[k] === true || s[k] === 'TRUE' || s[k] === 1 || s[k] === 'true'; });
     return f;
   }
-  const featOn = (p) => !p[5] || FN()[p[5]];
+  const featOn = (p) => (!p[5] || FN()[p[5]]) && (p[0] !== 'resumen' || admin || todayStr().slice(5) === '12-31' || P_ANIO());
+  const P_ANIO = () => { const t = todayStr(); return t > '2026-12-31'; };
   const emptyHtml = (ico, t, s) => '<div class="hb-empty"><div class="ei" aria-hidden="true">' + ico + '</div><b>' + esc(t) + '</b><p>' + esc(s || '') + '</p></div>';
   const skelHtml = () => '<div class="hb-skel"></div><div class="hb-skel s2"></div><div class="hb-skel s3"></div>';
 
@@ -1169,7 +1179,7 @@
   }
 
   /* ---- Paneles de administración: Funciones y Estado del sistema ---- */
-  const FN_TXT = { estado: ['🩺 Estado del sistema', 'Panel para revisar que todo funcione.'], validar: ['🛡 Datos a prueba de idioma', 'Revisa y repara fechas y coordenadas.'], correo_carta: ['💌 Carta por correo', 'Envía el texto de la carta a las 8:00 a. m.'], hace_anio: ['🌅 Hace un año hoy', 'Recuerdo del día en Inicio.'], por_visitar: ['⭐ Lugares por visitar', 'Lista de lugares pendientes.'], metas: ['🌟 Sueños y metas', 'Lista de metas que se marcan.'], capsulas: ['📮 Cápsulas del tiempo', 'Mensajes que se abren en el futuro.'], musica: ['🎵 Música', 'Canción del día y playlist.'], retro: ['✨ Retrospectiva anual', 'Resumen del año desde el 1 de diciembre.'], album: ['📖 Álbum con historia', 'Fotos ordenadas mes a mes.'], aniv_mes: ['🎂 Aniversarios mensuales', 'Mini sorpresa cada mes.'], temas: ['🎨 Temas de temporada', 'Navidad, San Valentín y 12/12.'], barra: ['📱 Barra inferior (móvil)', 'Botones rápidos abajo.'], feedback: ['🔔 Sonido, vibración y toques', 'Efectos al tocar, abrir cartas y marcar favoritos.'], adviento: ['🎄 Calendario de adviento', 'Ventanas del 1 al 24 de diciembre.'], lecturas: ['👁 Saber si abre las cartas', 'Registra cuándo ella abre cada carta diaria.'] };
+  const FN_TXT = { estado: ['🩺 Estado del sistema', 'Panel para revisar que todo funcione.'], validar: ['🛡 Datos a prueba de idioma', 'Revisa y repara fechas y coordenadas.'], correo_carta: ['💌 Carta por correo', 'Envía el texto de la carta a las 8:00 a. m.'], hace_anio: ['🌅 Hace un año hoy', 'Recuerdo del día en Inicio.'], por_visitar: ['⭐ Lugares por visitar', 'Lista de lugares pendientes.'], metas: ['🌟 Sueños y metas', 'Lista de metas que se marcan.'], capsulas: ['📮 Cápsulas del tiempo', 'Mensajes que se abren en el futuro.'], musica: ['🎵 Música', 'Canción del día y playlist.'], retro: ['✨ Retrospectiva anual', 'Resumen del año desde el 1 de diciembre.'], album: ['📖 Álbum con historia', 'Fotos ordenadas mes a mes.'], aniv_mes: ['🎂 Aniversarios mensuales', 'Mini sorpresa cada mes.'], temas: ['🎨 Temas de temporada', 'Navidad, San Valentín y 12/12.'], barra: ['📱 Barra inferior (móvil)', 'Botones rápidos abajo.'], feedback: ['🔔 Sonido, vibración y toques', 'Efectos al tocar, abrir cartas y marcar favoritos.'], intro_calendario: ['🗓 Calendario con “clip, clip”', 'Animación de entrada que va tachando las fechas.'], intro_final: ['💖 “Te amo” del día', 'Final de la animación: 40 textos y 20 escenas.'], regalo_calendario: ['🎁 Calendario animado en regalo.html', 'Tachado de fechas al abrir la página del regalo.'], contador: ['⏱ Contador de días juntos', 'Tarjeta en Inicio.'], tarjeta_fechas: ['📅 Tarjeta de fechas en Inicio', 'Próximas fechas importantes.'], tarjeta_sorpresa: ['🎁 Tarjeta de la sorpresa 12/12', 'Estado de la sorpresa en Inicio.'], respuestas: ['💬 Respuestas de ella', 'Botón “Responderte” en cartas y adviento.'], resumen: ['✨ Nuestro año (31/12)', 'Resumen anual para ella.'], adviento: ['🎄 Calendario de adviento', 'Ventanas del 1 al 24 de diciembre.'], lecturas: ['👁 Saber si abre las cartas', 'Registra cuándo ella abre cada carta diaria.'] };
   function funcionesPanel() {
     const draw = () => {
       const f = FN(), cfg = D;
@@ -1206,8 +1216,9 @@
       '<label>Tamaño de letra: <b id="ap-fv">' + p.fuente + '%</b><input id="ap-f" type="range" min="90" max="140" step="5" value="' + p.fuente + '"></label>' +
       '<button type="button" class="hb-item sw' + (p.anim ? ' on' : '') + '" data-p="anim" role="switch" aria-checked="' + p.anim + '">Animaciones<small>' + (p.anim ? 'SÍ' : 'NO') + '</small></button>' +
       '<button type="button" class="hb-item sw' + (p.sonido !== false ? ' on' : '') + '" data-p="sonido" role="switch" aria-checked="' + (p.sonido !== false) + '">Sonidos suaves<small>' + (p.sonido !== false ? 'SÍ' : 'NO') + '</small></button>' + '<button type="button" class="hb-item sw' + (p.vib ? ' on' : '') + '" data-p="vib" role="switch" aria-checked="' + p.vib + '">Vibración suave al tocar<small>' + (p.vib ? 'SÍ' : 'NO') + '</small></button>' +
-      '<button type="button" class="hb-item sw' + (p.alto ? ' on' : '') + '" data-p="alto" role="switch" aria-checked="' + p.alto + '">Lectura con más contraste<small>' + (p.alto ? 'SÍ' : 'NO') + '</small></button><button class="hb-btn" id="ap-ok" type="button">Listo</button>');
+      '<button type="button" class="hb-item sw' + (p.alto ? ' on' : '') + '" data-p="alto" role="switch" aria-checked="' + p.alto + '">Lectura con más contraste<small>' + (p.alto ? 'SÍ' : 'NO') + '</small></button><button class="hb-btn ghost" id="ap-nt" type="button">🔔 Notificaciones en este celular</button><button class="hb-btn ghost" id="ap-in" type="button">📲 Instalar la app</button><button class="hb-btn" id="ap-ok" type="button">Listo</button>');
     $('ap-ok').onclick = closeModal;
+    $('ap-nt').onclick = () => { closeModal(); avisosPanel(); }; $('ap-in').onclick = () => { closeModal(); instalarApp(); };
     if ($('ap-t')) $('ap-t').onchange = () => setPref('tema', $('ap-t').value);
     $('ap-f').oninput = () => { $('ap-fv').textContent = $('ap-f').value + '%'; setPref('fuente', Number($('ap-f').value)); };
     $('hb-modal').querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, b.dataset.p === 'sonido' ? prefs().sonido === false : !prefs()[b.dataset.p]); aparienciaPanel(); }));
@@ -1222,7 +1233,8 @@
     if (adData && !force) return adData;
     const est = await api('GET', { action: 'estado' }).catch(() => null);
     const lec = await adminPost('lecturas_listar', {});
-    adData = { est: est && est.ok === true ? est : null, lec: lec && lec.ok === true ? lec : null };
+    const rsp = await adminPost('respuestas_listar', {});
+    adData = { est: est && est.ok === true ? est : null, lec: lec && lec.ok === true ? lec : null, resp: rsp && rsp.ok === true ? rsp : null };
     return adData;
   }
   function vAdmin() {
@@ -1257,6 +1269,8 @@
       (sin.length ? '<div class="hb-card"><h3>👀 Cartas sin abrir</h3><p class="hb-small">Las últimas que ella aún no ha abierto:</p>' + sin.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo || 'Sin título') + '</small></button>').join('') + '</div>' : (L ? '<div class="hb-card"><p>✅ Ella ha abierto todas las cartas disponibles.</p></div>' : '')) +
       (!L ? '<div class="hb-card"><p>No se pudo leer el estado de las cartas. ' + (E ? '' : 'Revisa tu conexión. ') + '</p><button class="hb-btn" id="ad-r" type="button">Reintentar</button></div>' : '') +
       '<div class="hb-card"><h3>⚡ Accesos rápidos</h3><div class="ad-quick"><button class="hb-btn" id="q-hoy" type="button">💌 Carta de hoy</button><button class="hb-btn" id="q-12" type="button">🎁 Sorpresa 12/12</button><button class="hb-btn" id="q-co" type="button">📬 Correos</button><button class="hb-btn" id="q-st" type="button">🩺 Estado</button><button class="hb-btn" id="q-pe" type="button">📥 Pendientes</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div></div>';
+    const xh = document.createElement('div'); h.insertBefore(xh, h.firstChild); xh.innerHTML = '<p class="hb-small">Cargando mañana y respuestas…</p>';
+    adExtra().then((x) => { if (!$('ad-body') || !xh.isConnected) return; xh.innerHTML = adManana(x.man) + adRespuestas(x.resp); });
     h.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { adTab = b.dataset.go; ssSet('hb_adtab', adTab); vAdmin(); });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
     if ($('ad-r')) $('ad-r').onclick = adRefresh;
@@ -1269,6 +1283,7 @@
     const hoy = L.hoy, base = (hoy >= L.inicio && hoy <= L.fin ? hoy : L.inicio).split('-').map(Number);
     const rec = L.cartas.filter((c) => c.leida).sort((a, b) => (b.ultima || '').localeCompare(a.ultima || '')).slice(0, 6);
     h.innerHTML = '<div class="hb-card"><h3>💌 Calendario de cartas</h3><p class="hb-small">' + fmtDate(L.inicio) + ' → ' + fmtDate(L.fin) + ' · <b>' + leidas.length + '</b> abiertas de ' + disp.length + ' disponibles · ' + fut + ' por llegar</p><p class="hb-small">✅ abierta · 💌 sin abrir · 👀 futura (solo tú la ves) · 🔐 bloqueada por ti hasta habilitarla · 🔒 sin escribir · toca un día para ver la carta</p><div id="ad-cal"></div></div>' +
+      (A.resp ? adRespuestas(A.resp).replace('Respuestas de ella', 'Respuestas de ella a las cartas') : '') +
       '<div class="hb-card"><h3>🕘 Últimas lecturas</h3>' + (rec.length ? rec.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + ' · ' + esc(c.titulo || '') + '<small>' + (c.veces > 1 ? 'la abrió ' + c.veces + ' veces · ' : '') + 'última vez: ' + esc(fmtTs(c.ultima)) + '</small></button>').join('') : '<p class="hb-small">Todavía no hay lecturas registradas.</p>') + '</div>' +
       '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
     calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.bloqueada) return '🔐'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
@@ -1284,7 +1299,7 @@
     const st = c ? (c.bloqueada ? '<span class="mc-chip no">🔐 bloqueada hasta que la habilites</span>' : fut ? '<span class="mc-chip no">👀 aún no llega a ella</span>' : c.leida ? '<span class="mc-chip ok">✅ abierta ' + (c.veces > 1 ? c.veces + ' veces' : '1 vez') + '</span>' : '<span class="mc-chip no">💌 sin abrir</span>') : '';
     const reg = k >= '2026-11-11' && k <= '2026-12-12';
     modal('<h3>' + esc(r.titulo || 'Sin título') + '</h3><p class="hb-small">' + fmtDate(k) + ' ' + st + '</p>' + (c && c.leida ? '<p class="hb-small">Primera vez: ' + esc(fmtTs(c.primera)) + ' · Última: ' + esc(fmtTs(c.ultima)) + '</p>' : '') +
-      '<div class="ad-prev">' + (String(r.texto || '').trim() ? String(r.texto).split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') : '<p class="hb-small">Esta carta aún no está escrita.</p>') + '</div>' +
+      (() => { const rs = ((adData && adData.resp && adData.resp.respuestas) || []).filter((x) => x.tipo === 'carta' && x.ref === k); return rs.length ? '<div class="hb-card" style="margin:.4rem 0"><b>💬 Ella respondió:</b>' + rs.map((x) => '<p style="margin:.3rem 0">' + esc((x.emoji || '') + ' ' + (x.texto || '')) + ' <small>' + esc(fmtTs(x.creada)) + '</small></p>').join('') + '</div>' : ''; })() + '<div class="ad-prev">' + (String(r.texto || '').trim() ? String(r.texto).split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') : '<p class="hb-small">Esta carta aún no está escrita.</p>') + '</div>' +
       '<div class="row"><button class="hb-btn ghost" id="pv-x" type="button">Cerrar</button><button class="hb-btn" id="pv-e" type="button">✎ Editar</button></div><button class="hb-btn ghost" id="pv-b" type="button">' + (c && c.bloqueada ? '🔓 Habilitar esta carta' : '🔐 Bloquear hasta que yo la habilite') + '</button>' + (reg ? '<button class="hb-btn ghost" id="pv-r" type="button">🎁 Está también en el calendario del regalo</button>' : ''));
     $('pv-x').onclick = closeModal; $('pv-e').onclick = async () => { closeModal(); await editCarta(k); adRefresh(); };
     $('pv-b').onclick = async () => { const j = await adminPost('carta_bloqueo', { fecha: k, bloquear: !(c && c.bloqueada) }); if (j.ok) { closeModal(); window.FX && ((c && c.bloqueada) ? FX.on() : FX.lock()); toast((c && c.bloqueada) ? '🔓 Carta habilitada' : '🔐 Carta bloqueada'); await loadCartas(); adRefresh(); if (cur === 'cartas') rerender(); } else if (j.error !== 'cancel') toast(errTxt(j)); };
@@ -1315,6 +1330,7 @@
       '<label>Estilo de los correos<select class="hb-in" id="ap-ct">' + [['oscuro', 'Oscuro'], ['claro', 'Claro'], ['auto', 'Automático']].map((o) => '<option value="' + o[0] + '"' + ((cfg.correo_tema || 'oscuro') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label><div class="err" id="ap-e2"></div></div>' +
       (quienEs() === 'ella' ? '' : '<div class="hb-card"><h3>👩 Acceso de ella</h3><p class="hb-small">Si lo activas, ella entra al modo administrador con su propia contraseña.</p><button class="hb-btn" id="ap-el" type="button">Configurar acceso de ella</button></div>') +
       '<div class="hb-card"><h3>✉ Prueba</h3><button class="hb-btn ghost" id="ap-pr" type="button">Enviarme la carta de hoy (a mi correo)</button></div>';
+    adNotif(h);
     $('ap-co').onclick = adminCorreos; if ($('ap-el')) $('ap-el').onclick = accesoElla;
     const cfgSet = async (data, after) => { const j = await adminPost('config_guardar', data); if (j.ok) { Object.assign(D, data); saveLocal(); window.FX && FX.ok(); if (after) after(); } else if (j.error !== 'cancel') $('ap-e2').textContent = errTxt(j); return j; };
     $('ap-an').onclick = () => cfgSet({ aniversarios_correo: !D.aniversarios_correo }, () => adBody());
@@ -1322,10 +1338,12 @@
     $('ap-ca').onchange = () => cfgSet({ carta_correo_a: $('ap-ca').value }); $('ap-ct').onchange = () => cfgSet({ correo_tema: $('ap-ct').value });
     $('ap-pr').onclick = async () => { const j = await adminPost('carta_correo_prueba', { rol: 'yo' }); if (j.ok) toast('✉ Prueba enviada. Revisa tu bandeja.'); else if (j.error !== 'cancel') $('ap-e2').textContent = j.error === 'sin-correos' ? 'Falta guardar tu correo (Correos).' : j.error === 'vacia' ? 'No hay carta escrita para hoy.' : errTxt(j); };
   }
+  const GRUPOS_L = { cartas: ['💌 Cartas', 'Editar, bloquear, ver lecturas y respuestas'], adviento: ['🎄 Adviento', 'Editar las ventanas'], sitio: ['🔒 Sitio', 'SOPORTE, sorpresa del 12/12, estado'], contenido: ['📸 Contenido', 'Fotos, lugares, fechas, metas, pendientes'], correos: ['📬 Correos', 'Ver y cambiar correos y avisos'], ajustes: ['⚙️ Ajustes', 'Funciones y configuración'], respaldo: ['💾 Copia de seguridad', 'Descargar y restaurar'] };
   function adAjustes(h) {
     const f = FN(), cfg = D, p = prefs(), libre = !!cfg.admin_libre;
     h.innerHTML = '<div class="hb-card ad-acc' + (libre ? ' libre' : '') + '"><h3>🔑 Acceso de administrador</h3><p class="hb-small">' + (libre ? '🔓 <b>Libre:</b> cualquier persona que abra el sitio puede entrar al modo administrador sin contraseña.' : '🔐 <b>Con contraseña:</b> solo entra quien tenga la clave (3457 u otra que hayas definido).') + '</p>' +
-      swH('aj-lib', libre, libre ? '🔓 Acceso libre ACTIVADO' : '🔐 Acceso libre apagado', libre ? 'Toca para volver a pedir contraseña' : 'Toca para dejar el sitio libre') + '<p class="hb-small">Cambiar esto siempre pide la contraseña principal.</p></div>' +
+      swH('aj-lib', libre, libre ? '🔓 Acceso libre ACTIVADO' : '🔐 Acceso libre apagado', libre ? 'Toca para volver a pedir contraseña' : 'Toca para dejar el sitio libre') + '<p class="hb-small">Cambiar esto siempre pide la contraseña principal.</p>' +
+      '<h4 style="margin:.9rem 0 .2rem">¿Qué puede hacer quien entre sin contraseña?</h4><p class="hb-small">Las funciones apagadas piden la contraseña aunque el acceso esté libre.</p><div class="hb-list">' + Object.keys(GRUPOS_L).map((g) => '<button type="button" class="hb-item sw' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido']).includes(g) ? ' on' : '') + '" data-g="' + g + '" role="switch" aria-checked="' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido']).includes(g)) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
       '<div class="hb-card"><h3>⏳ Línea de tiempo</h3>' + swH('aj-lin', cfg.linea_aniv !== false, '🎂 Mostrar aniversarios mensuales', cfg.linea_aniv !== false ? 'Se ven todos los meses' : 'Solo los aniversarios anuales') + '</div>' +
       '<div class="hb-card"><h3>🧩 Funciones</h3><div class="hb-list">' + Object.keys(FN_TXT).map((k) => '<button type="button" class="hb-item sw' + (f[k] ? ' on' : '') + '" data-k="' + k + '" role="switch" aria-checked="' + (f[k] ? 'true' : 'false') + '">' + FN_TXT[k][0] + '<small>' + FN_TXT[k][1] + '</small></button>').join('') + '</div></div>' +
       '<div class="hb-card"><h3>🎨 Tema</h3><label>Tema del sitio<select class="hb-in" id="aj-te">' + TEMAS.map((t) => '<option value="' + t[0] + '"' + ((cfg.tema || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label></div>' +
@@ -1337,10 +1355,15 @@
       const j = await adminPost('acceso_set', { libre: nuevo }, true);
       if (j.ok) { D.admin_libre = nuevo; saveLocal(); window.FX && FX.ok(); toast(nuevo ? '🔓 Acceso libre activado' : '🔐 Ahora se pide contraseña'); adBody(); } else err(j);
     };
+    h.querySelectorAll('.sw[data-g]').forEach((b) => b.addEventListener('click', async () => {
+      const cur1 = cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido'], g = b.dataset.g, nx = cur1.includes(g) ? cur1.filter((x) => x !== g) : cur1.concat([g]);
+      const j = await adminPost('acceso_set', { permisos: nx }); if (j.ok) { D.libre_permisos = j.libre_permisos || nx; saveLocal(); adBody(); } else err(j);
+    }));
     $('aj-lin').onclick = async () => { const v = cfg.linea_aniv === false; const j = await adminPost('config_guardar', { linea_aniv: v }); if (j.ok) { D.linea_aniv = v; saveLocal(); toast(v ? 'Aniversarios mensuales visibles' : 'Aniversarios mensuales ocultos'); adBody(); } else err(j); };
     h.querySelectorAll('.sw[data-k]').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.k, on = !FN()[k], j = await adminPost('config_guardar', { fn: { [k]: on } }); if (j.ok) { D.fn = Object.assign({}, D.fn || {}, { [k]: on }); saveLocal(); buildNav(); buildTabbar(); applyLook(); adBody(); } else err(j); }));
     $('aj-te').onchange = async () => { const v = $('aj-te').value, j = await adminPost('config_guardar', { tema: v }); if (j.ok) { D.tema = v; saveLocal(); applyLook(); toast('Guardado'); } else err(j); };
     [['ad-pa', 'anim'], ['ad-pv', 'vib'], ['ad-ps', 'sonido']].forEach((x) => { $(x[0]).onclick = () => { const cur0 = x[1] === 'sonido' ? prefs().sonido !== false : prefs()[x[1]]; setPref(x[1], !cur0); adBody(); }; });
+    adBackup(h);
     $('ad-pt').onclick = () => { if (window.FX) { FX.ok(); } else buzz([20, 40, 20]); }; $('ad-ap').onclick = aparienciaPanel;
   }
 
@@ -1400,8 +1423,8 @@
     if (r.cerrado || r.bloqueado || r.pronto) { closeModal(); toast(r.pronto ? 'Estoy preparando algo especial ✨' : 'Todavía no se puede abrir 🔒'); return; }
     window.FX && FX.open();
     const fut = advFecha(n) > (AV.hoy || todayStr());
-    modal('<div class="av-card">' + (admin ? '<p class="hb-small">' + (r.bloqueado ? '🔒 Bloqueada a mano' : fut ? '👀 Aún no llega a ella' : '✅ Ya visible para ella') + '</p>' : '') + avBody(r) + '<div class="row">' + (admin ? '<button class="hb-btn ghost" id="av-e" type="button">✎ Editar</button><button class="hb-btn ghost" id="av-b" type="button">' + (r.bloqueado ? '🔓 Habilitar' : '🔒 Bloquear') + '</button>' : '') + '<button class="hb-btn" id="av-x" type="button">Cerrar</button></div></div>');
-    $('av-x').onclick = closeModal; hydrate();
+    modal('<div class="av-card">' + (admin ? '<p class="hb-small">' + (r.bloqueado ? '🔒 Bloqueada a mano' : fut ? '👀 Aún no llega a ella' : '✅ Ya visible para ella') + '</p>' : '') + avBody(r) + '<div class="row">' + (admin ? '<button class="hb-btn ghost" id="av-e" type="button">✎ Editar</button><button class="hb-btn ghost" id="av-b" type="button">' + (r.bloqueado ? '🔓 Habilitar' : '🔒 Bloquear') + '</button>' : '') + '<button class="hb-btn" id="av-x" type="button">Cerrar</button></div>' + (FN().respuestas ? '<button class="hb-btn ghost" id="av-rs" type="button">💬 Responderte</button>' : '') + '</div>');
+    $('av-x').onclick = closeModal; hydrate(); if ($('av-rs')) $('av-rs').onclick = () => responderModal('adviento', n);
     if (admin) { $('av-e').onclick = () => avEdit(n, r); $('av-b').onclick = async () => { const j = await adminPost('adviento_guardar', Object.assign({}, r, { dia: n, bloqueado: !r.bloqueado })); if (j.ok) { closeModal(); window.FX && (r.bloqueado ? FX.on() : FX.lock()); await avLoad(); vAdviento(); } else if (j.error !== 'cancel') toast(errTxt(j)); }; }
   }
   const ADV_IDEAS = { recuerdo: 'Cuenta por qué te encanta ese momento.', voz: 'Pega el enlace del audio (Drive o .mp3) y escribe qué le dices.', salida: 'Solo recordatorio: ¡hoy salimos!', musica: 'Enlace de Spotify o YouTube + la frase de por qué te recuerda a ella.', plan: 'Enlace a película sincronizada (Teleparty) o juego en línea.', carta: 'Ej.: “5 cosas que me gustan de ti” o una promesa para el próximo año.' };
@@ -1414,6 +1437,135 @@
     let blq = !!r.bloqueado; $('ae-b').onclick = () => { blq = !blq; $('ae-b').classList.toggle('on', blq); $('ae-b').setAttribute('aria-checked', blq); $('ae-b').querySelector('small').textContent = blq ? 'SÍ' : 'NO'; };
     $('ae-c').onclick = closeModal;
     $('ae-g').onclick = async () => { const j = await adminPost('adviento_guardar', { dia: n, tipo: $('ae-t').value, titulo: $('ae-ti').value.trim(), texto: $('ae-x').value, url: $('ae-u').value.trim(), foto: $('ae-f').value.trim(), bloqueado: blq }); if (j.ok) { closeModal(); window.FX && FX.ok(); toast('Ventana guardada'); await avLoad(); if (cur === 'adviento') vAdviento(); else if (cur === 'admin') adRefresh(); } else $('ae-e').textContent = j.error === 'url' ? 'El enlace debe empezar con https://' : errTxt(j); };
+  }
+
+  /* ================= v15.2 · Respuestas, copia de seguridad, mañana y "Nuestro año" ================= */
+  const EMOJIS_R = ['❤️', '😍', '🥹', '😘', '🥰', '😂', '🔥', '🤗', '💋', '✨'];
+  const FRASES_R = ['Te amo', 'Yo también 💖', 'Me encantó', 'Me hiciste llorar', 'Qué lindo eres', 'Gracias, mi amor'];
+  function responderModal(tipo, ref) {
+    modal('<h3>💬 Responderte</h3><p class="hb-small">Elige un emoji o escribe algo cortito. Le llega directo a él.</p><div class="rs-em">' + EMOJIS_R.map((e) => '<button type="button" class="rs-e" data-e="' + e + '">' + e + '</button>').join('') + '</div><div class="rs-fr">' + FRASES_R.map((f) => '<button type="button" class="hb-chip rs-f">' + esc(f) + '</button>').join('') + '</div><label>Tu mensaje (opcional)<input class="hb-in" id="rs-t" maxlength="200" placeholder="Escribe aquí…"></label><div class="err" id="rs-err"></div><div class="row"><button class="hb-btn ghost" id="rs-c" type="button">Cancelar</button><button class="hb-btn" id="rs-s" type="button">Enviar 💌</button></div>');
+    let em = ''; const box = document.querySelector('.rs-em');
+    box.querySelectorAll('.rs-e').forEach((b) => b.addEventListener('click', () => { em = b.dataset.e; box.querySelectorAll('.rs-e').forEach((x) => x.classList.toggle('on', x === b)); }));
+    document.querySelectorAll('.rs-f').forEach((b) => b.addEventListener('click', () => { $('rs-t').value = b.textContent; }));
+    $('rs-c').onclick = closeModal;
+    $('rs-s').onclick = async () => {
+      const t = $('rs-t').value.trim(); if (!em && !t) { $('rs-err').textContent = 'Elige un emoji o escribe algo.'; return; }
+      $('rs-s').disabled = true;
+      const j = await api('POST', null, { action: 'responder', tipo, ref: String(ref), emoji: em, texto: t }).catch(() => null);
+      if (j && j.ok === true) { closeModal(); window.FX && FX.heart(); toast('Enviado 💌 Le va a encantar'); }
+      else { $('rs-s').disabled = false; $('rs-err').textContent = !j ? 'Sin conexión. Intenta otra vez.' : j.error === 'limite' ? 'Muchas respuestas seguidas. Espera un rato.' : 'No se pudo enviar.'; }
+    };
+  }
+  const fmtRel = (t) => fmtTs(t);
+  /* --- Panel admin: tarjetas de Mañana, Respuestas y Copia de seguridad --- */
+  async function adExtra() {
+    const [man, resp] = await Promise.all([adminPost('manana_ver', {}), adminPost('respuestas_listar', {})]);
+    return { man: man && man.ok ? man : null, resp: resp && resp.ok ? resp : null };
+  }
+  function adManana(m) {
+    if (!m) return '';
+    const al = m.alertas || [];
+    return '<div class="hb-card ' + (al.length ? 'ad-alert' : '') + '"><h3>🌅 Mañana (' + fmtDate(m.manana) + ')</h3>' +
+      (al.length ? al.map((a) => '<p class="ad-red">⚠️ ' + esc(a) + '</p>').join('') : '<p>✅ Todo listo para mañana.</p>') +
+      '<div class="hb-list">' + (m.carta ? '<div class="hb-item" style="cursor:default">💌 Carta: ' + esc(m.carta.titulo || 'sin título') + '<small>' + (!m.carta.escrita ? 'VACÍA' : m.carta.bloqueada ? 'bloqueada' : 'lista') + '</small></div>' : '') +
+      (m.adviento ? '<div class="hb-item" style="cursor:default">🎄 Adviento ' + m.adviento.dia + ': ' + esc(m.adviento.titulo || 'sin título') + '<small>' + (!m.adviento.llena ? 'VACÍA' : m.adviento.bloqueado ? 'bloqueada' : 'lista') + '</small></div>' : '') + '</div>' +
+      (m.vacias_semana && m.vacias_semana.length ? '<p class="hb-small">Cartas vacías en los próximos 7 días: ' + m.vacias_semana.map(fmtDate).join(', ') + '</p>' : '') + '</div>';
+  }
+  function adRespuestas(r) {
+    if (!r) return '';
+    r = Object.assign({ respuestas: [], total: 0 }, r);
+    return '<div class="hb-card"><h3>💬 Respuestas de ella</h3>' + (r.respuestas.length ? r.respuestas.slice(0, 8).map((x) => '<div class="hb-item" style="cursor:default">' + esc((x.emoji || '') + ' ' + (x.texto || '')) + '<small>' + (x.tipo === 'carta' ? 'carta del ' + fmtDate(x.ref) : 'adviento, ventana ' + esc(x.ref)) + ' · ' + esc(fmtTs(x.creada)) + '</small></div>').join('') + (r.total > 8 ? '<p class="hb-small">Hay ' + r.total + ' en total (hoja RESPUESTAS).</p>' : '') : '<p class="hb-small">Aún no te ha respondido. Cuando lo haga, aparece aquí y te llega por correo.</p>') + '</div>';
+  }
+  function adBackup(h) {
+    const c = document.createElement('div'); c.className = 'hb-card';
+    c.innerHTML = '<h3>💾 Copia de seguridad</h3><p class="hb-small">Descarga todo (cartas, fechas, metas, fotos, adviento…) en un archivo. Si algo se rompe o cambias de cuenta, lo restauras aquí.</p><div class="ad-quick"><button class="hb-btn" id="bk-d" type="button">⬇ Descargar copia</button><button class="hb-btn ghost" id="bk-r" type="button">⬆ Restaurar desde archivo</button></div><input type="file" id="bk-f" accept=".json,application/json" hidden><div class="err" id="bk-e"></div>';
+    h.appendChild(c);
+    $('bk-d').onclick = async () => {
+      const j = await adminPost('backup_exportar', {}); if (!j.ok) { if (j.error !== 'cancel') $('bk-e').textContent = errTxt(j); return; }
+      const blob = new Blob([JSON.stringify(j)], { type: 'application/json' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'nuestro-rincon-copia-' + (hoyCartas() || 'hoy') + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      window.FX && FX.ok(); toast('Copia descargada (' + j.filas + ' filas)');
+    };
+    $('bk-r').onclick = () => $('bk-f').click();
+    $('bk-f').onchange = async () => {
+      const f = $('bk-f').files[0]; if (!f) return; let d; try { d = JSON.parse(await f.text()); } catch (e) { $('bk-e').textContent = 'Ese archivo no es una copia válida.'; return; }
+      if (!d || !d.hojas) { $('bk-e').textContent = 'Ese archivo no es una copia válida.'; return; }
+      const rep = confirm('¿Reemplazar lo que hay en las hojas de la copia?\n\nAceptar = REEMPLAZAR (pisa los datos actuales)\nCancelar = solo rellenar las hojas que estén vacías');
+      const j = await adminPost('backup_restaurar', { hojas: d.hojas, modo: rep ? 'reemplazar' : 'vacias' });
+      if (j.ok) { window.FX && FX.ok(); toast('Restauradas: ' + (j.restauradas.length ? j.restauradas.join(', ') : 'ninguna') + (j.saltadas && j.saltadas.length ? ' · omitidas (ya tenían datos): ' + j.saltadas.join(', ') : '')); await load(); } else if (j.error !== 'cancel') $('bk-e').textContent = errTxt(j);
+    };
+  }
+  /* --- Página "Nuestro año" (resumen del 31/12) --- */
+  async function vResumen() {
+    const w = W(), t0 = todayStr(), y0 = t0.slice(0, 4), y = P.get('anio') || (Number(y0) - 1 >= 2026 ? (t0.slice(5) === '12-31' ? y0 : String(Number(y0) - 1)) : y0);
+    w.innerHTML = '<div class="hb-card"><p class="hb-small">Cargando nuestro año…</p></div>';
+    const j = await api('GET', { action: 'resumen_anual', anio: y }).catch(() => null);
+    if (cur !== 'resumen') return;
+    if (!j || j.ok !== true) { w.innerHTML = '<div class="hb-card"><p>No se pudo cargar. Revisa tu conexión.</p></div>'; return; }
+    if (j.pronto) { w.innerHTML = '<div class="hb-card"><h3>✨ Nuestro año ' + esc(y) + '</h3><p>Este resumen se abre el <b>31 de diciembre</b>. Por ahora, sigue coleccionando momentos conmigo. 💖</p></div>'; return; }
+    const MES = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const big = (n, t) => '<div class="rs-big"><b>' + n + '</b><span>' + t + '</span></div>';
+    w.innerHTML = '<div class="hb-card rs-hero"><h3>✨ Nuestro año ' + esc(j.anio) + '</h3><p>Gracias por cada día, mi amor.</p></div><div class="rs-grid">' +
+      (j.dias_juntos != null ? big(j.dias_juntos, 'días juntos') : '') + big(j.cartas_abiertas + ' / ' + j.cartas_total, 'cartas abiertas') + big(j.fotos, 'fotos guardadas') + big(j.lugares_total, 'lugares visitados') + big(j.metas_cumplidas.length, 'metas cumplidas') + big(j.respuestas, 'respuestas tuyas') + '</div>' +
+      (j.mes_fotos ? '<div class="hb-card"><p>📸 El mes con más recuerdos fue <b>' + MES[Number(j.mes_fotos)] + '</b>.</p></div>' : '') +
+      (j.cartas_favoritas.length ? '<div class="hb-card"><h3>♥ Tus cartas favoritas</h3>' + j.cartas_favoritas.map((c) => '<div class="hb-item" style="cursor:default">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo) + '</small></div>').join('') + '</div>' : '') +
+      (j.lugares.length ? '<div class="hb-card"><h3>📍 Lugares</h3><p>' + j.lugares.map((l) => '<span class="hb-chip">' + esc(l) + '</span>').join(' ') + '</p></div>' : '') +
+      (j.metas_cumplidas.length ? '<div class="hb-card"><h3>🎯 Metas cumplidas</h3>' + j.metas_cumplidas.map((m) => '<p>✔ ' + esc(m) + '</p>').join('') + '</div>' : '') +
+      '<div class="hb-card"><p style="text-align:center">Te amo, bebé. Vamos por otro año juntos. 💖</p></div>';
+    window.FX && FX.ok();
+  }
+
+  /* ================= v15.6 · Instalar la app y notificaciones al celular (ntfy) ================= */
+  let instEv = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); instEv = e; });
+  const esApp = () => { try { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } };
+  async function instalarApp() {
+    if (esApp()) { toast('Ya estás usando la app instalada 💖'); return; }
+    if (instEv) { try { instEv.prompt(); const r = await instEv.userChoice; if (r && r.outcome === 'accepted') toast('¡Instalada! Búscala en tu pantalla de inicio.'); } catch (e) {} instEv = null; return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    modal('<h3>📲 Instalar la app</h3><p class="hb-small">' + (ios ? 'En iPhone: abre este sitio en <b>Safari</b>, toca el botón <b>Compartir</b> (cuadro con flecha) y elige <b>“Añadir a pantalla de inicio”</b>.' : 'En Android (Chrome): toca los <b>tres puntos ⋮</b> y elige <b>“Instalar aplicación”</b> o <b>“Añadir a pantalla de inicio”</b>. En computadora: el icono de instalar aparece al final de la barra de direcciones.') + '</p><div class="row"><button class="hb-btn" id="in-x" type="button">Entendido</button></div>');
+    $('in-x').onclick = closeModal;
+  }
+  const LINK_ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy', LINK_IOS = 'https://apps.apple.com/app/ntfy/id1625396347';
+  function avisosPanel() {
+    const n = D.notif_ella;
+    if (!n) { modal('<h3>🔔 Notificaciones</h3><p class="hb-small">Todavía no están activadas. Cuando se activen, aquí te explico cómo recibirlas en tu celular. 💖</p><div class="row"><button class="hb-btn" id="nv-x" type="button">Cerrar</button></div>'); $('nv-x').onclick = closeModal; return; }
+    const host = String(n.servidor || 'https://ntfy.sh').replace(/^https:\/\//, '');
+    modal('<h3>🔔 Recibir avisos en tu celular</h3><p class="hb-small">Te avisaré cuando haya carta nueva, ventana de adviento o fecha especial, aunque el celular esté bloqueado. Son 3 pasos:</p>' +
+      '<p><b>1.</b> Instala la app gratis <b>ntfy</b>:</p><div class="ad-quick"><a class="hb-btn" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="' + LINK_ANDROID + '">🤖 Android</a><a class="hb-btn" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="' + LINK_IOS + '">🍎 iPhone</a></div>' +
+      '<p><b>2.</b> Ábrela, toca <b>＋</b> y escribe este nombre de tema:</p><div class="hb-item" style="cursor:default"><code id="nv-t" style="font-size:1rem;user-select:all">' + esc(n.tema) + '</code></div><div class="ad-quick"><button class="hb-btn ghost" id="nv-c" type="button">📋 Copiar nombre</button><a class="hb-btn ghost" style="text-decoration:none;text-align:center" href="ntfy://' + esc(host) + '/' + esc(n.tema) + '">Abrir en ntfy</a></div>' +
+      '<p><b>3.</b> ¡Listo! Acepta los permisos de notificación.</p><p class="hb-small">Si prefieres no usar app, abre <b>https://' + esc(host) + '/' + esc(n.tema) + '</b> en el navegador y activa las notificaciones.</p>' +
+      '<div class="ad-quick"><button class="hb-btn ghost" id="nv-i" type="button">📲 Instalar Nuestro Rincón como app</button></div><div class="row"><button class="hb-btn" id="nv-x" type="button">Cerrar</button></div>');
+    $('nv-x').onclick = closeModal; $('nv-i').onclick = () => { closeModal(); instalarApp(); };
+    $('nv-c').onclick = () => { try { navigator.clipboard.writeText(n.tema).then(() => toast('Copiado')); } catch (e) { const r = document.createRange(); r.selectNodeContents($('nv-t')); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); toast('Seleccionado: cópialo'); } };
+  }
+  /* --- Panel admin (Personas): personalizar las notificaciones --- */
+  async function adNotif(host) {
+    const card = document.createElement('div'); card.className = 'hb-card'; card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">Cargando…</p>'; host.appendChild(card);
+    const N = await adminPost('notif_leer', {}); if (!card.isConnected) return;
+    if (!N.ok) { card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">' + (N.error === 'cancel' ? '' : esc(errTxt(N))) + '</p>'; return; }
+    const TIPOS = { carta: ['💌 Carta del día', 'A ella, a la hora elegida'], adviento: ['🎄 Ventana de adviento', 'A ella, del 1 al 24 de diciembre'], fechas: ['📅 Fechas importantes y aniversarios', 'Según “avisar a” de cada fecha'], respuesta: ['💬 Cuando ella te responde', 'A ti'], anual: ['✨ Nuestro año (31/12)', 'A los dos'] };
+    const dr = () => {
+      card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">Llegan directo al teléfono, sin correo, con la app gratuita <b>ntfy</b>. Cada quien se suscribe a su nombre de tema (secreto). Ella ve las instrucciones en Apariencia → Notificaciones.</p>' +
+        swH('nt-on', N.activo, 'Activar notificaciones', N.activo ? 'SÍ' : 'NO') +
+        '<label>Hora del aviso diario<select class="hb-in" id="nt-h">' + Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (N.hora === h ? ' selected' : '') + '>' + (h % 12 || 12) + ':00 ' + (h < 12 ? 'a. m.' : 'p. m.') + '</option>').join('') + '</select></label><p class="hb-small">Hora de El Salvador. También mueve la hora de los correos. Google la respeta con unos minutos de margen.</p>' +
+        '<div class="hb-list">' + Object.keys(TIPOS).map((k) => '<button type="button" class="hb-item sw' + (N.tipos.includes(k) ? ' on' : '') + '" data-t="' + k + '" role="switch" aria-checked="' + N.tipos.includes(k) + '">' + TIPOS[k][0] + '<small>' + TIPOS[k][1] + '</small></button>').join('') + '</div>' +
+        '<h4 style="margin:.8rem 0 .2rem">✍️ Mensajes personalizados</h4><p class="hb-small">Puedes usar {titulo}, {dia}, {cuando} y {fecha}. Déjalo vacío para usar el de siempre.</p>' +
+        '<label>Carta del día<input class="hb-in" id="nt-c" maxlength="200" placeholder="' + esc(N.defecto.carta) + '" value="' + esc(N.txt_carta) + '"></label><label>Adviento<input class="hb-in" id="nt-a" maxlength="200" placeholder="' + esc(N.defecto.adviento) + '" value="' + esc(N.txt_adviento) + '"></label><label>Fechas<input class="hb-in" id="nt-f" maxlength="200" placeholder="' + esc(N.defecto.fechas) + '" value="' + esc(N.txt_fechas) + '"></label>' +
+        '<div class="ad-quick"><button class="hb-btn" id="nt-g" type="button">Guardar mensajes</button></div>' +
+        '<h4 style="margin:.8rem 0 .2rem">📲 Temas (para suscribirse en ntfy)</h4><div class="hb-item" style="cursor:default">Ella<small><code>' + esc(N.temas.ella) + '</code></small></div><div class="hb-item" style="cursor:default">Tú<small><code>' + esc(N.temas.yo) + '</code></small></div>' +
+        '<div class="ad-quick"><button class="hb-btn ghost" id="nt-pe" type="button">🔔 Probar en el de ella</button><button class="hb-btn ghost" id="nt-py" type="button">🔔 Probar en el mío</button><button class="hb-btn ghost" id="nt-ra" type="button">🔄 Cambiar tema de ella</button><button class="hb-btn ghost" id="nt-ins" type="button">📲 Instalar app aquí</button></div><div class="err" id="nt-e"></div>';
+      const save = async (data) => { const j = await adminPost('notif_guardar', data); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); window.FX && FX.ok(); dr(); } else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'permisos' ? 'Falta autorizar permisos: ejecuta “autorizar” en Apps Script.' : errTxt(j); };
+      $('nt-on').onclick = () => save({ activo: !N.activo });
+      $('nt-h').onchange = () => save({ hora: Number($('nt-h').value) });
+      card.querySelectorAll('.sw[data-t]').forEach((b) => b.addEventListener('click', () => save({ tipos: N.tipos.includes(b.dataset.t) ? N.tipos.filter((x) => x !== b.dataset.t) : N.tipos.concat([b.dataset.t]) })));
+      $('nt-g').onclick = () => save({ txt_carta: $('nt-c').value.trim(), txt_adviento: $('nt-a').value.trim(), txt_fechas: $('nt-f').value.trim() });
+      const prueba = async (rol) => { const j = await adminPost('notif_prueba', { rol }); if (j.ok) toast('Enviada. Si ya te suscribiste en ntfy, te llega en segundos.'); else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'envio' ? 'No se pudo enviar (' + (j.detalle || '') + ').' : errTxt(j); };
+      $('nt-pe').onclick = () => prueba('ella'); $('nt-py').onclick = () => prueba('yo');
+      $('nt-ra').onclick = async () => { if (!confirm('Se crea un tema nuevo. Ella tendrá que suscribirse otra vez con el nombre nuevo. ¿Seguir?')) return; const j = await adminPost('notif_regenerar', { rol: 'ella' }); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); dr(); } };
+      $('nt-ins').onclick = instalarApp;
+    };
+    dr();
   }
 
   /* ---------------- Ayuda y arranque ---------------- */
@@ -1469,6 +1621,8 @@
     new MutationObserver(queueHydrate).observe($('hb-viewer'), { childList: true, subtree: true });
     $('hb-burger').addEventListener('click', () => toggleNav(!$('hb-nav').classList.contains('on')));
     $('hb-scrim').addEventListener('click', () => toggleNav(false));
+    $('hb-nav').addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) toggleNav(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('hb-nav').classList.contains('on') && !$('hb-modal').classList.contains('on')) toggleNav(false); });
     $('hb-help-ok').addEventListener('click', hideHelp);
     $('hb-modal').addEventListener('click', (e) => { if (e.target === $('hb-modal')) closeModal(); });
     document.addEventListener('keydown', (e) => {
