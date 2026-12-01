@@ -1528,7 +1528,54 @@
     $('in-x').onclick = closeModal;
   }
   const LINK_ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy', LINK_IOS = 'https://apps.apple.com/app/ntfy/id1625396347';
-  function avisosPanel() {
+  /* ---------------- v16 · Avisos push en la app instalada (Firebase) ---------------- */
+  const FB_URL = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  let fbP = null;
+  const cargaScript = (src) => new Promise((ok, mal) => { const s2 = document.createElement('script'); s2.src = src; s2.async = true; s2.onload = ok; s2.onerror = () => mal(new Error('carga')); document.head.appendChild(s2); });
+  const cargarFirebase = () => fbP || (fbP = cargaScript(FB_URL + 'firebase-app-compat.js').then(() => cargaScript(FB_URL + 'firebase-messaging-compat.js')).catch((e) => { fbP = null; throw e; }));
+  const pushSoporte = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushLocal = () => { try { return JSON.parse(localStorage.getItem('hb_push') || 'null'); } catch (e) { return null; } };
+  const pushGuardaLocal = (v) => { try { v ? localStorage.setItem('hb_push', JSON.stringify(v)) : localStorage.removeItem('hb_push'); } catch (e) {} };
+  async function pushActivar(rol) {
+    const P = D.push; if (!P) return { ok: false, motivo: 'config' };
+    if (!pushSoporte()) return { ok: false, motivo: 'soporte' };
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') return { ok: false, motivo: 'permiso' };
+    try {
+      await cargarFirebase();
+      if (!firebase.apps.length) firebase.initializeApp(P.web);
+      const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('sw.js'));
+      await navigator.serviceWorker.ready;
+      const token = await firebase.messaging().getToken({ vapidKey: P.vapid, serviceWorkerRegistration: reg });
+      if (!token) return { ok: false, motivo: 'token' };
+      const j = await api('POST', null, { action: 'push_registrar', token, rol: rol === 'yo' ? 'yo' : 'ella', agente: (navigator.userAgent.match(/(Android|iPhone|iPad|Windows|Mac OS X|Linux)/) || ['Dispositivo'])[0] }, { busy: 'Activando avisos…' });
+      if (!j || j.ok !== true) return { ok: false, motivo: j && j.error === 'no_configurado' ? 'config' : 'servidor' };
+      pushGuardaLocal({ token, rol: j.rol || rol }); window.FX && FX.ok(); return { ok: true };
+    } catch (e) { return { ok: false, motivo: 'error', detalle: String((e && e.message) || e).slice(0, 120) }; }
+  }
+  async function pushDesactivar() {
+    const l = pushLocal();
+    try { if (window.firebase && firebase.apps.length) await firebase.messaging().deleteToken(); } catch (e) {}
+    if (l && l.token) await api('POST', null, { action: 'push_quitar', token: l.token }, { busy: false }).catch(() => null);
+    pushGuardaLocal(null);
+  }
+  const PUSH_MOTIVO = { config: 'Los avisos todavía no están configurados.', soporte: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'En iPhone los avisos solo funcionan con la app instalada en la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio) y con iOS 16.4 o superior. Ábrela desde ese ícono y vuelve a intentar.' : 'Este navegador no permite avisos. Prueba con Chrome, o instala la app.', permiso: 'Los avisos están bloqueados. Actívalos en los ajustes del navegador (candado junto a la dirección → Notificaciones → Permitir) y vuelve a intentar.', token: 'No se pudo obtener el permiso de Firebase. Intenta de nuevo.', servidor: 'El servidor no pudo guardar este celular. Intenta de nuevo en un momento.', error: 'No se pudo activar' };
+  function pushPanel() {
+    const l = pushLocal(), on = !!(l && l.token) && ('Notification' in window ? Notification.permission !== 'denied' : false), rolSel = (l && l.rol) || 'ella';
+    modal('<h3>🔔 Avisos en este celular</h3><p class="hb-small">Te aviso cuando haya carta nueva, ventana de adviento o fecha especial, aunque tengas el celular bloqueado, directo a esta app. Sin instalar nada más. 💖</p>' +
+      '<p class="hb-small"><b>' + (on ? '✅ Los avisos están activados en este celular (' + (l.rol === 'yo' ? 'tuyo' : 'de ella') + ').' : 'Todavía no están activados en este celular.') + '</b></p>' +
+      (on ? '' : '<p class="hb-small">¿De quién es este celular?</p><div class="ad-quick"><button type="button" class="hb-btn' + (rolSel === 'ella' ? '' : ' ghost') + '" id="pp-r1">💖 De ella</button><button type="button" class="hb-btn' + (rolSel === 'yo' ? '' : ' ghost') + '" id="pp-r2">🙋 Mío</button></div>') +
+      (esApp() || !/iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : '<p class="hb-small">⚠️ En iPhone primero instala la app en la pantalla de inicio y ábrela desde ahí.</p>') +
+      '<div class="ad-quick">' + (on ? '<button class="hb-btn ghost" id="pp-off" type="button">🔕 Desactivar aquí</button>' : '<button class="hb-btn" id="pp-on" type="button">🔔 Activar avisos</button>') + '<button class="hb-btn ghost" id="pp-in" type="button">📲 Instalar la app</button></div><div class="err" id="pp-e"></div>' +
+      (D.notif_ella ? '<p class="hb-small"><a href="#" id="pp-nt">Prefiero usar la app ntfy</a></p>' : '') + '<div class="row"><button class="hb-btn" id="pp-x" type="button">Cerrar</button></div>');
+    let rol = rolSel; const sel = (r) => { rol = r; if ($('pp-r1')) { $('pp-r1').classList.toggle('ghost', r !== 'ella'); $('pp-r2').classList.toggle('ghost', r !== 'yo'); } };
+    if ($('pp-r1')) { $('pp-r1').onclick = () => sel('ella'); $('pp-r2').onclick = () => sel('yo'); }
+    $('pp-x').onclick = closeModal; $('pp-in').onclick = () => { closeModal(); instalarApp(); };
+    if ($('pp-nt')) $('pp-nt').onclick = (e) => { e.preventDefault(); closeModal(); avisosNtfy(); };
+    if ($('pp-on')) $('pp-on').onclick = async () => { $('pp-e').textContent = ''; const r = await pushActivar(rol); if (r.ok) { toast('¡Listo! Avisos activados 💖'); pushPanel(); } else $('pp-e').textContent = (PUSH_MOTIVO[r.motivo] || 'No se pudo activar') + (r.detalle ? ' (' + r.detalle + ')' : ''); };
+    if ($('pp-off')) $('pp-off').onclick = async () => { await pushDesactivar(); toast('Avisos desactivados en este celular'); pushPanel(); };
+  }
+  function avisosPanel() { if (D.push) return pushPanel(); avisosNtfy(); }
+  function avisosNtfy() {
     const n = D.notif_ella;
     if (!n) { modal('<h3>🔔 Notificaciones</h3><p class="hb-small">Todavía no están activadas. Cuando se activen, aquí te explico cómo recibirlas en tu celular. 💖</p><div class="row"><button class="hb-btn" id="nv-x" type="button">Cerrar</button></div>'); $('nv-x').onclick = closeModal; return; }
     const host = String(n.servidor || 'https://ntfy.sh').replace(/^https:\/\//, '');
@@ -1540,10 +1587,35 @@
     $('nv-x').onclick = closeModal; $('nv-i').onclick = () => { closeModal(); instalarApp(); };
     $('nv-c').onclick = () => { try { navigator.clipboard.writeText(n.tema).then(() => toast('Copiado')); } catch (e) { const r = document.createRange(); r.selectNodeContents($('nv-t')); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); toast('Seleccionado: cópialo'); } };
   }
+  /* --- Panel admin: avisos push con Firebase --- */
+  function adPush(card, N, alCambiar) {
+    const dr2 = () => {
+      const P = N.push || { dispositivos: { yo: 0, ella: 0 } }, ok = (b) => b ? '✅' : '⬜';
+      card.innerHTML = '<h3>🔥 Avisos en la app (Firebase)</h3><p class="hb-small">Llegan directo a la app instalada, a la hora elegida, sin otra app. Gratis. Estado: <b>' + (P.listo ? 'listo ✅' : 'falta configurar') + '</b>.</p>' +
+        '<div class="hb-item" style="cursor:default">' + ok(P.web) + ' Configuración web · ' + ok(P.vapid) + ' Clave Web Push · ' + ok(P.sa) + ' Cuenta de servicio<small>' + (P.proyecto ? 'Proyecto: ' + esc(P.proyecto) : 'Sin proyecto todavía') + ' · Celulares activados: ella ' + (P.dispositivos.ella || 0) + ', tú ' + (P.dispositivos.yo || 0) + '</small></div>' +
+        '<details' + (P.listo ? '' : ' open') + '><summary class="hb-small" style="cursor:pointer;margin:.5rem 0"><b>⚙️ Configurar Firebase</b> (pide la contraseña principal)</summary>' +
+        '<p class="hb-small">1) Firebase → Configuración del proyecto → <b>Tus apps</b> → app web → copia el bloque <code>firebaseConfig</code> y pégalo aquí.</p><label>Configuración web<textarea class="hb-in" id="fb-w" rows="4" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, projectId: &quot;…&quot;, … }"></textarea></label>' +
+        '<p class="hb-small">2) Cloud Messaging → <b>Certificados push web</b> → «Generar par de claves» y pega la clave pública.</p><label>Clave Web Push (VAPID)<input class="hb-in" id="fb-v" autocomplete="off" placeholder="B…"></label>' +
+        '<p class="hb-small">3) Cuentas de servicio → «Generar nueva clave privada» y pega TODO el contenido del archivo .json. Se guarda solo en Apps Script, nunca en la hoja.</p><label>Cuenta de servicio (JSON)<textarea class="hb-in" id="fb-s" rows="4" autocomplete="off" placeholder="{ &quot;type&quot;: &quot;service_account&quot;, … }"></textarea></label>' +
+        '<div class="ad-quick"><button class="hb-btn" id="fb-g" type="button">Guardar configuración</button>' + (P.web || P.sa ? '<button class="hb-btn ghost" id="fb-b" type="button">Borrar configuración</button>' : '') + '</div></details>' +
+        '<label>Canal de los avisos<select class="hb-in" id="fb-c">' + [['push', 'Solo la app (Firebase)'], ['ntfy', 'Solo ntfy'], ['ambos', 'Los dos']].map((o) => '<option value="' + o[0] + '"' + (P.canal === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
+        '<div class="ad-quick"><button class="hb-btn" id="fb-me" type="button">🔔 Activar en ESTE celular</button><button class="hb-btn ghost" id="fb-pe" type="button">Probar en el de ella</button><button class="hb-btn ghost" id="fb-py" type="button">Probar en el mío</button></div><div class="err" id="fb-e"></div>';
+      const err = (m) => { $('fb-e').textContent = m || ''; };
+      const guardar = async (data, msg) => { err(''); const j = await adminPost('push_guardar', data); if (j.ok) { Object.assign(N, j); window.FX && FX.ok(); D.push = j.push && j.push.listo ? D.push : null; msg && toast(msg); dr2(); alCambiar && alCambiar(); } else if (j.error !== 'cancel') err(j.detalle || errTxt(j)); return j; };
+      $('fb-g').onclick = async () => { const d = { web: $('fb-w').value, vapid: $('fb-v').value, sa: $('fb-s').value }; if (!d.web.trim() && !d.vapid.trim() && !d.sa.trim()) { err('Pega al menos uno de los tres datos.'); return; } const j = await guardar(d, 'Configuración guardada ✓'); if (j && j.ok) { saveLocal && saveLocal(); const h = await api('GET', { action: 'hub' }).catch(() => null); if (h && h.ok) { D.push = h.push || null; } } };
+      if ($('fb-b')) $('fb-b').onclick = async () => { if (!confirm('Se borra la configuración de Firebase y los celulares ya no recibirán avisos de la app. ¿Seguir?')) return; const j = await adminPost('push_borrar', {}); if (j.ok) { Object.assign(N, j); D.push = null; dr2(); alCambiar && alCambiar(); } else if (j.error !== 'cancel') err(j.detalle || errTxt(j)); };
+      $('fb-c').onchange = () => guardar({ canal: $('fb-c').value }, 'Canal guardado');
+      $('fb-me').onclick = async () => { err(''); if (!D.push) { const h = await api('GET', { action: 'hub' }).catch(() => null); if (h && h.ok) D.push = h.push || null; } if (!D.push) { err('Primero guarda la configuración (y activa las notificaciones más abajo).'); return; } pushPanel(); };
+      const prueba = async (rol) => { err(''); const j = await adminPost('notif_prueba', { rol, canal: 'push' }); if (j.ok) toast('Enviada a ' + j.enviados + ' celular(es) 💌'); else if (j.error !== 'cancel') err(j.error === 'envio' ? (j.detalle || 'No se pudo enviar.') : errTxt(j)); };
+      $('fb-pe').onclick = () => prueba('ella'); $('fb-py').onclick = () => prueba('yo');
+    };
+    dr2();
+  }
   /* --- Panel admin (Personas): personalizar las notificaciones --- */
   async function adNotif(host) {
     const card = document.createElement('div'); card.className = 'hb-card'; card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">Cargando…</p>'; host.appendChild(card);
     const N = await adminPost('notif_leer', {}); if (!card.isConnected) return;
+    if (N.ok) { const pc = document.createElement('div'); pc.className = 'hb-card'; host.insertBefore(pc, card); adPush(pc, N, () => { card.isConnected && dr(); }); }
     if (!N.ok) { card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">' + (N.error === 'cancel' ? '' : esc(errTxt(N))) + '</p>'; return; }
     const TIPOS = { carta: ['💌 Carta del día', 'A ella, a la hora elegida'], adviento: ['🎄 Ventana de adviento', 'A ella, del 1 al 24 de diciembre'], fechas: ['📅 Fechas importantes y aniversarios', 'Según “avisar a” de cada fecha'], respuesta: ['💬 Cuando ella te responde', 'A ti'], anual: ['✨ Nuestro año (31/12)', 'A los dos'] };
     const dr = () => {
@@ -1556,14 +1628,14 @@
         '<div class="ad-quick"><button class="hb-btn" id="nt-g" type="button">Guardar mensajes</button></div>' +
         '<h4 style="margin:.8rem 0 .2rem">📲 Temas (para suscribirse en ntfy)</h4><div class="hb-item" style="cursor:default">Ella<small><code>' + esc(N.temas.ella) + '</code></small></div><div class="hb-item" style="cursor:default">Tú<small><code>' + esc(N.temas.yo) + '</code></small></div>' +
         '<h4 style="margin:.8rem 0 .2rem">🔑 Si la prueba dice «ntfy 429»</h4><p class="hb-small">ntfy.sh limita los envíos desde Google. Crea una cuenta gratis en ntfy.sh → Account → Access tokens → crea un token y pégalo aquí (empieza con <code>tk_</code>). ' + (N.token_puesto ? '<b>Ya hay un token guardado.</b>' : '') + '</p><label>Token de ntfy<input class="hb-in" id="nt-tk" autocomplete="off" placeholder="' + (N.token_puesto ? '•••• guardado (pega otro para cambiarlo, o escribe - para quitarlo)' : 'tk_…') + '"></label><div class="ad-quick"><button class="hb-btn" id="nt-tg" type="button">Guardar token</button></div>' +
-        '<div class="ad-quick"><button class="hb-btn ghost" id="nt-pe" type="button">🔔 Probar en el de ella</button><button class="hb-btn ghost" id="nt-py" type="button">🔔 Probar en el mío</button><button class="hb-btn ghost" id="nt-ra" type="button">🔄 Cambiar tema de ella</button><button class="hb-btn ghost" id="nt-ins" type="button">📲 Instalar app aquí</button></div><div class="err" id="nt-e"></div>';
+        '<div class="ad-quick"><button class="hb-btn ghost" id="nt-pe" type="button">🔔 Probar ntfy (ella)</button><button class="hb-btn ghost" id="nt-py" type="button">🔔 Probar ntfy (yo)</button><button class="hb-btn ghost" id="nt-ra" type="button">🔄 Cambiar tema de ella</button><button class="hb-btn ghost" id="nt-ins" type="button">📲 Instalar app aquí</button></div><div class="err" id="nt-e"></div>';
       const save = async (data) => { const j = await adminPost('notif_guardar', data); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); window.FX && FX.ok(); dr(); } else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'permisos' ? 'Falta autorizar permisos: ejecuta “autorizar” en Apps Script.' : errTxt(j); };
       $('nt-on').onclick = () => save({ activo: !N.activo });
       $('nt-h').onchange = () => save({ hora: Number($('nt-h').value) });
       card.querySelectorAll('.sw[data-t]').forEach((b) => b.addEventListener('click', () => save({ tipos: N.tipos.includes(b.dataset.t) ? N.tipos.filter((x) => x !== b.dataset.t) : N.tipos.concat([b.dataset.t]) })));
       $('nt-tg').onclick = () => { const v = $('nt-tk').value.trim(); if (!v) return; save({ token: v === '-' ? '' : v }); };
       $('nt-g').onclick = () => save({ txt_carta: $('nt-c').value.trim(), txt_adviento: $('nt-a').value.trim(), txt_fechas: $('nt-f').value.trim() });
-      const prueba = async (rol) => { const j = await adminPost('notif_prueba', { rol }); if (j.ok) toast('Enviada. Si ya te suscribiste en ntfy, te llega en segundos.'); else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'envio' ? 'No se pudo enviar (' + (j.detalle || '') + ').' : errTxt(j); };
+      const prueba = async (rol) => { const j = await adminPost('notif_prueba', { rol, canal: 'ntfy' }); if (j.ok) toast('Enviada. Si ya te suscribiste en ntfy, te llega en segundos.'); else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'envio' ? 'No se pudo enviar (' + (j.detalle || '') + ').' : errTxt(j); };
       $('nt-pe').onclick = () => prueba('ella'); $('nt-py').onclick = () => prueba('yo');
       $('nt-ra').onclick = async () => { if (!confirm('Se crea un tema nuevo. Ella tendrá que suscribirse otra vez con el nombre nuevo. ¿Seguir?')) return; const j = await adminPost('notif_regenerar', { rol: 'ella' }); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); dr(); } };
       $('nt-ins').onclick = instalarApp;
