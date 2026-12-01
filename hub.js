@@ -176,6 +176,7 @@
     const clave = await askKey(!!ESTRICTAS[action], !!force); if (!clave) return { ok: false, error: 'cancel' };
     try {
       let j = await api('POST', null, Object.assign({ action, clave }, data));
+      for (let i = 0; i < 3 && j && j.error === 'ocupado'; i++) { await new Promise((r) => setTimeout(r, 1500 + i * 1000)); j = await api('POST', null, Object.assign({ action, clave }, data)); }
       if (j && j.error === 'clave_requerida') {   // en modo libre esta función no está habilitada: pide la contraseña real
         adminKey = ''; ssSet('hb_key', '');
         toast('Esta función no está habilitada en acceso libre. Pon la contraseña.');
@@ -1459,8 +1460,8 @@
   const fmtRel = (t) => fmtTs(t);
   /* --- Panel admin: tarjetas de Mañana, Respuestas y Copia de seguridad --- */
   async function adExtra() {
-    const [man, resp] = await Promise.all([adminPost('manana_ver', {}), adminPost('respuestas_listar', {})]);
-    return { man: man && man.ok ? man : null, resp: resp && resp.ok ? resp : null };
+    const man = await adminPost('manana_ver', {});
+    return { man: man && man.ok ? man : null, resp: adData && adData.resp };
   }
   function adManana(m) {
     if (!m) return '';
@@ -1554,11 +1555,13 @@
         '<label>Carta del día<input class="hb-in" id="nt-c" maxlength="200" placeholder="' + esc(N.defecto.carta) + '" value="' + esc(N.txt_carta) + '"></label><label>Adviento<input class="hb-in" id="nt-a" maxlength="200" placeholder="' + esc(N.defecto.adviento) + '" value="' + esc(N.txt_adviento) + '"></label><label>Fechas<input class="hb-in" id="nt-f" maxlength="200" placeholder="' + esc(N.defecto.fechas) + '" value="' + esc(N.txt_fechas) + '"></label>' +
         '<div class="ad-quick"><button class="hb-btn" id="nt-g" type="button">Guardar mensajes</button></div>' +
         '<h4 style="margin:.8rem 0 .2rem">📲 Temas (para suscribirse en ntfy)</h4><div class="hb-item" style="cursor:default">Ella<small><code>' + esc(N.temas.ella) + '</code></small></div><div class="hb-item" style="cursor:default">Tú<small><code>' + esc(N.temas.yo) + '</code></small></div>' +
+        '<h4 style="margin:.8rem 0 .2rem">🔑 Si la prueba dice «ntfy 429»</h4><p class="hb-small">ntfy.sh limita los envíos desde Google. Crea una cuenta gratis en ntfy.sh → Account → Access tokens → crea un token y pégalo aquí (empieza con <code>tk_</code>). ' + (N.token_puesto ? '<b>Ya hay un token guardado.</b>' : '') + '</p><label>Token de ntfy<input class="hb-in" id="nt-tk" autocomplete="off" placeholder="' + (N.token_puesto ? '•••• guardado (pega otro para cambiarlo, o escribe - para quitarlo)' : 'tk_…') + '"></label><div class="ad-quick"><button class="hb-btn" id="nt-tg" type="button">Guardar token</button></div>' +
         '<div class="ad-quick"><button class="hb-btn ghost" id="nt-pe" type="button">🔔 Probar en el de ella</button><button class="hb-btn ghost" id="nt-py" type="button">🔔 Probar en el mío</button><button class="hb-btn ghost" id="nt-ra" type="button">🔄 Cambiar tema de ella</button><button class="hb-btn ghost" id="nt-ins" type="button">📲 Instalar app aquí</button></div><div class="err" id="nt-e"></div>';
       const save = async (data) => { const j = await adminPost('notif_guardar', data); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); window.FX && FX.ok(); dr(); } else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'permisos' ? 'Falta autorizar permisos: ejecuta “autorizar” en Apps Script.' : errTxt(j); };
       $('nt-on').onclick = () => save({ activo: !N.activo });
       $('nt-h').onchange = () => save({ hora: Number($('nt-h').value) });
       card.querySelectorAll('.sw[data-t]').forEach((b) => b.addEventListener('click', () => save({ tipos: N.tipos.includes(b.dataset.t) ? N.tipos.filter((x) => x !== b.dataset.t) : N.tipos.concat([b.dataset.t]) })));
+      $('nt-tg').onclick = () => { const v = $('nt-tk').value.trim(); if (!v) return; save({ token: v === '-' ? '' : v }); };
       $('nt-g').onclick = () => save({ txt_carta: $('nt-c').value.trim(), txt_adviento: $('nt-a').value.trim(), txt_fechas: $('nt-f').value.trim() });
       const prueba = async (rol) => { const j = await adminPost('notif_prueba', { rol }); if (j.ok) toast('Enviada. Si ya te suscribiste en ntfy, te llega en segundos.'); else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'envio' ? 'No se pudo enviar (' + (j.detalle || '') + ').' : errTxt(j); };
       $('nt-pe').onclick = () => prueba('ella'); $('nt-py').onclick = () => prueba('yo');
