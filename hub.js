@@ -159,9 +159,9 @@
   /* ---------------- Modal y clave de admin ---------------- */
   function modal(html) { const m = $('hb-modal'); m.innerHTML = '<div class="mbox">' + html + '</div>'; m.classList.add('on'); return m; }
   function closeModal() { const m = $('hb-modal'); m.classList.remove('on'); m.innerHTML = ''; }
-  const LIBRE = 'libre', ESTRICTAS = { acceso_set: 1, ella_admin_leer: 1, ella_admin_set: 1 };
+  const LIBRE = 'libre', ESTRICTAS = { acceso_set: 1, ella_admin_leer: 1, ella_admin_set: 1, push_guardar: 1, push_borrar: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1 };
   function askKey(strict, force) {
-    if (!force && adminKey && (adminKey !== LIBRE || !strict)) return Promise.resolve(adminKey);
+    if (!force && adminKey && ((adminKey !== LIBRE && !isDev(adminKey)) || !strict)) return Promise.resolve(adminKey);
     if (!force && !strict && D && D.admin_libre) return Promise.resolve(LIBRE);
     return new Promise((res) => {
       const m = modal('<h3>Clave de administrador</h3><input class="hb-in" id="hb-k" type="password" autocomplete="off" aria-label="Clave"><div class="err" id="hb-ke"></div><div class="row"><button class="hb-btn ghost" id="hb-kc" type="button">Cancelar</button><button class="hb-btn" id="hb-ko" type="button">Aceptar</button></div>');
@@ -171,7 +171,7 @@
       $('hb-kc').onclick = () => { closeModal(); res(''); };
     });
   }
-  const ERR = { clave: 'Clave incorrecta.', bloqueado: 'Demasiados intentos. Espera unos minutos.', 'sin-clave': 'El servidor no tiene clave configurada.', ocupado: 'El servidor está ocupado, intenta otra vez.', fecha: 'Fecha no válida.', datos: 'Datos no válidos.', correo: 'Correo no válido.', limite: 'Demasiados envíos, intenta más tarde.', lleno: 'Hay demasiados pendientes por aprobar.', tamano: 'La foto es demasiado grande.', tipo: 'Formato de foto no válido.', no: 'Solo el administrador principal puede hacer esto.', envio: 'Google no dejó enviar el correo.' };
+  const ERR = { clave: 'Clave incorrecta.', bloqueado: 'Demasiados intentos. Espera unos minutos.', 'sin-clave': 'El servidor no tiene clave configurada.', ocupado: 'El servidor está ocupado, intenta otra vez.', sin_permiso: 'No tienes permiso para hacer esto 💖', dispositivo: 'Este dispositivo ya no está vinculado.', fecha: 'Fecha no válida.', datos: 'Datos no válidos.', correo: 'Correo no válido.', limite: 'Demasiados envíos, intenta más tarde.', lleno: 'Hay demasiados pendientes por aprobar.', tamano: 'La foto es demasiado grande.', tipo: 'Formato de foto no válido.', no: 'Solo el administrador principal puede hacer esto.', envio: 'Google no dejó enviar el correo.' };
   async function adminPost(action, data, force) {
     const clave = await askKey(!!ESTRICTAS[action], !!force); if (!clave) return { ok: false, error: 'cancel' };
     try {
@@ -184,6 +184,7 @@
         j = await api('POST', null, Object.assign({ action, clave: k2 }, data));
       }
       if (j && j.error === 'clave') { adminKey = ''; ssSet('hb_key', ''); }
+      if (j && j.error === 'dispositivo') { devGuardar(null); adminOff(); toast('Este dispositivo ya no está vinculado. Entra con la contraseña.'); }
       return j || { ok: false, error: 'red' };
     } catch (e) { return { ok: false, error: 'red' }; }
   }
@@ -926,6 +927,36 @@
     siteCheck();
   }
 
+  /* ---------------- v16.1 · Dispositivos vinculados (sin contraseña a cada rato) ---------------- */
+  const isDev = (k) => String(k || '').indexOf('dev:') === 0;
+  const devLocal = () => { try { const v = JSON.parse(localStorage.getItem('hb_dev') || 'null'); return v && v.token ? v : null; } catch (e) { return null; } };
+  const devGuardar = (v) => { try { v ? localStorage.setItem('hb_dev', JSON.stringify(v)) : localStorage.removeItem('hb_dev'); } catch (e) {} };
+  const nombreDisp = () => (navigator.userAgent.match(/(Android|iPhone|iPad|Windows|Mac OS X|Linux)/) || ['Dispositivo'])[0].replace('Mac OS X', 'Mac');
+  function adminOff() { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); ssSet('hb_nodev', '1'); document.body.classList.remove('hb-admin'); }
+  /** Aplica el rol de este dispositivo: el tuyo entra como administrador sin contraseña; el de ella, solo si le diste permisos. */
+  function devAplicar() {
+    const dv = devLocal(); if (!dv || ss('hb_nodev') === '1') return;
+    const on = () => { admin = true; adminKey = 'dev:' + dv.token; ssSet('hb_admin', '1'); ssSet('hb_rol', dv.rol); ssSet('hb_key', adminKey); document.body.classList.add('hb-admin'); };
+    if (dv.rol === 'yo') { if (!admin || !adminKey || adminKey === LIBRE) on(); return; }
+    ssSet('hb_rol', 'ella');
+    const perm = (D && D.ella_permisos) || [];
+    if (perm.length && (!admin || adminKey === LIBRE || !adminKey)) on();
+    else if (!perm.length && admin && isDev(adminKey)) adminOff();
+  }
+  async function devCanjear(codigo) {
+    const j = await api('POST', null, { action: 'disp_canjear', codigo }, { busy: 'Vinculando…' }).catch(() => null);
+    if (!j || j.ok !== true) return { ok: false, error: (j && j.error) || 'red' };
+    devGuardar({ token: j.token, rol: j.rol }); ssSet('hb_nodev', ''); devAplicar(); return { ok: true, rol: j.rol };
+  }
+  const ERR_VINC = { codigo: 'Ese código no sirve o ya venció. Pide uno nuevo.', limite: 'Demasiados intentos. Espera un rato.', limite_disp: 'Ya hay 12 dispositivos vinculados. Quita alguno en Ajustes.', red: 'Sin conexión. Intenta otra vez.' };
+  async function devVincularUrl() {
+    const c = new URLSearchParams(location.search).get('vincular'); if (!c) return;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    const r = await devCanjear(c);
+    if (r.ok) { window.FX && FX.ok(); toast(r.rol === 'ella' ? '💖 Este celular quedó vinculado como el de ella' : '🙋 Este dispositivo quedó vinculado como tuyo'); await load().catch(() => {}); devAplicar(); buildNav(); rerender(); }
+    else toast(ERR_VINC[r.error] || 'No se pudo vincular.');
+  }
+
   /* ---------------- ADMIN y SOPORTE ---------------- */
   function onAdminMenu() { toggleNav(false); if (admin) adminPanel(); else adminLogin(); }
   function adminLogin() {
@@ -942,7 +973,7 @@
       if (busy || !k.value) return; busy = true; $('ad-e').style.color = ''; $('ad-e').textContent = 'Verificando…';
       try {
         const j = await api('POST', null, { action: 'admin_entrar', clave: k.value });
-        if (j && j.ok === true) { admin = true; adminKey = k.value; ssSet('hb_admin', '1'); ssSet('hb_rol', j.rol || 'yo'); ssSet('hb_key', adminKey); document.body.classList.add('hb-admin'); closeModal(); window.FX && FX.ok(); toast('Modo administrador activado'); if (cur === 'pend' || cur === 'admin') render(); else adminPanel(); return; }
+        if (j && j.ok === true) { admin = true; adminKey = k.value; ssSet('hb_nodev', ''); ssSet('hb_admin', '1'); ssSet('hb_rol', j.rol || 'yo'); ssSet('hb_key', adminKey); document.body.classList.add('hb-admin'); closeModal(); window.FX && FX.ok(); toast('Modo administrador activado'); if (cur === 'pend' || cur === 'admin') render(); else adminPanel(); return; }
         $('ad-e').textContent = ERR[j && j.error] || 'No se pudo entrar.';
       } catch (e) { $('ad-e').textContent = 'Sin conexión. Intenta otra vez.'; }
       busy = false; k.value = '';
@@ -962,7 +993,7 @@
       const j = await adminPost('sorpresa_set', { habilitada: nuevo });
       if (j.ok) { await load(); closeModal(); toast(j.habilitado_12 ? '🎁 Sorpresa del 12 desbloqueada' : '🔒 Sorpresa del 12 bloqueada'); if (cur === 'home') render(); } else if (j.error !== 'cancel') toast(errTxt(j));
     };
-    $('ap-o').onclick = () => { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); document.body.classList.remove('hb-admin'); closeModal(); toast('Modo administrador apagado'); if (cur === 'pend') render(); };
+    $('ap-o').onclick = () => { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); ssSet('hb_nodev', '1'); document.body.classList.remove('hb-admin'); closeModal(); toast('Modo administrador apagado'); if (cur === 'pend') render(); };
   }
   async function accesoElla() {
     const r = await adminPost('ella_admin_leer', {}); if (!r.ok) { if (r.error !== 'cancel') toast(errTxt(r)); return; }
@@ -1229,7 +1260,7 @@
   let adTab = ss('hb_adtab') || 'resumen', adData = null;
   const AD_TABS = [['resumen', '🏠', 'Resumen'], ['cartas', '💌', 'Cartas'], ['sitio', '🔒', 'Sitio'], ['personas', '👥', 'Personas'], ['ajustes', '⚙️', 'Ajustes']];
   const swH = (id, on, t, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" id="' + id + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
-  const quienEs = () => (ss('hb_rol') === 'ella' ? 'ella' : 'yo');
+  const quienEs = () => { const dv = devLocal(); if (dv) return dv.rol === 'ella' ? 'ella' : 'yo'; return ss('hb_rol') === 'ella' ? 'ella' : 'yo'; };
   async function adminDatos(force) {
     if (adData && !force) return adData;
     const est = await api('GET', { action: 'estado' }).catch(() => null);
@@ -1246,7 +1277,7 @@
     }
     w.innerHTML = '<div class="ad-top"><div><b>🛠 Panel de administración</b><small>Sesión: ' + (quienEs() === 'ella' ? 'ella' : 'tú') + (D.admin_libre ? ' · acceso libre 🔓' : '') + '</small></div><button class="hb-btn ghost" id="ad-out" type="button">Salir</button></div>' +
       '<div class="hb-tabs ad-tabs" role="tablist">' + AD_TABS.map((t) => '<button type="button" role="tab" class="hb-tab ad-tab' + (adTab === t[0] ? ' on' : '') + '" data-t="' + t[0] + '"><span aria-hidden="true">' + t[1] + '</span> ' + t[2] + '</button>').join('') + '</div><div id="ad-body"></div>';
-    $('ad-out').onclick = () => { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); document.body.classList.remove('hb-admin'); toast('Modo administrador apagado'); render(); };
+    $('ad-out').onclick = () => { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); ssSet('hb_nodev', '1'); document.body.classList.remove('hb-admin'); toast('Modo administrador apagado'); render(); };
     w.querySelectorAll('.ad-tab').forEach((b) => b.addEventListener('click', () => { adTab = b.dataset.t; ssSet('hb_adtab', adTab); w.querySelectorAll('.ad-tab').forEach((x) => x.classList.toggle('on', x === b)); adBody(); }));
     adBody();
   }
@@ -1339,12 +1370,17 @@
     $('ap-ca').onchange = () => cfgSet({ carta_correo_a: $('ap-ca').value }); $('ap-ct').onchange = () => cfgSet({ correo_tema: $('ap-ct').value });
     $('ap-pr').onclick = async () => { const j = await adminPost('carta_correo_prueba', { rol: 'yo' }); if (j.ok) toast('✉ Prueba enviada. Revisa tu bandeja.'); else if (j.error !== 'cancel') $('ap-e2').textContent = j.error === 'sin-correos' ? 'Falta guardar tu correo (Correos).' : j.error === 'vacia' ? 'No hay carta escrita para hoy.' : errTxt(j); };
   }
-  const GRUPOS_L = { cartas: ['💌 Cartas', 'Editar, bloquear, ver lecturas y respuestas'], adviento: ['🎄 Adviento', 'Editar las ventanas'], sitio: ['🔒 Sitio', 'SOPORTE, sorpresa del 12/12, estado'], contenido: ['📸 Contenido', 'Fotos, lugares, fechas, metas, pendientes'], correos: ['📬 Correos', 'Ver y cambiar correos y avisos'], ajustes: ['⚙️ Ajustes', 'Funciones y configuración'], respaldo: ['💾 Copia de seguridad', 'Descargar y restaurar'] };
+  const GRUPOS_L = { cartas: ['💌 Cartas', 'Editar, bloquear, ver lecturas y respuestas'], adviento: ['🎄 Adviento', 'Editar las ventanas'], sitio: ['🔒 Sitio', 'SOPORTE, sorpresa del 12/12, estado'], fotos: ['🖼️ Fotos', 'Subir, editar y borrar fotos'], contenido: ['🗂️ Contenido', 'Lugares, fechas, metas, canciones, pendientes'], correos: ['📬 Correos', 'Ver y cambiar correos y avisos'], ajustes: ['⚙️ Ajustes', 'Funciones y configuración'], respaldo: ['💾 Copia de seguridad', 'Descargar y restaurar'] };
   function adAjustes(h) {
     const f = FN(), cfg = D, p = prefs(), libre = !!cfg.admin_libre;
-    h.innerHTML = '<div class="hb-card ad-acc' + (libre ? ' libre' : '') + '"><h3>🔑 Acceso de administrador</h3><p class="hb-small">' + (libre ? '🔓 <b>Libre:</b> cualquier persona que abra el sitio puede entrar al modo administrador sin contraseña.' : '🔐 <b>Con contraseña:</b> solo entra quien tenga la clave (3457 u otra que hayas definido).') + '</p>' +
+    const dv = devLocal(), ellaP = cfg.ella_permisos || [], GR_ELLA = ['fotos', 'contenido', 'cartas', 'adviento', 'sitio'];
+    h.innerHTML = '<div class="hb-card"><h3>📱 Dispositivos</h3><p class="hb-small">Este dispositivo: <b>' + (dv ? (dv.rol === 'yo' ? '🙋 es tuyo (administrador, sin contraseña)' : '💖 es el de ella') : 'sin definir') + '</b>. Así el sitio sabe quién es quién y no te pide la contraseña a cada rato.</p>' +
+      '<div class="ad-quick"><button class="hb-btn' + (dv && dv.rol === 'yo' ? '' : ' ghost') + '" id="dv-yo" type="button">🙋 Este es MI dispositivo</button><button class="hb-btn' + (dv && dv.rol === 'ella' ? '' : ' ghost') + '" id="dv-ella" type="button">💖 Este es el de ella</button>' + (dv ? '<button class="hb-btn ghost" id="dv-no" type="button">Quitar vínculo aquí</button>' : '') + '</div>' +
+      '<div class="ad-quick"><button class="hb-btn ghost" id="dv-lk-ella" type="button">🔗 Vincular el celular de ella</button><button class="hb-btn ghost" id="dv-lk-yo" type="button">🔗 Vincular otro mío</button><button class="hb-btn ghost" id="dv-ls" type="button">📋 Ver vinculados</button></div><div id="dv-out"></div><p class="hb-small">Vincular pide la contraseña principal una sola vez. Si pierdes un celular, quítalo en «Ver vinculados».</p></div>' +
+      '<div class="hb-card"><h3>💖 ¿Qué puede hacer ella en su celular?</h3><p class="hb-small">Solo vale para el celular vinculado como «de ella». Lo apagado no lo puede hacer; si no enciendes nada, ve el sitio normal.</p><div class="hb-list">' + GR_ELLA.map((g) => '<button type="button" class="hb-item sw' + (ellaP.includes(g) ? ' on' : '') + '" data-e="' + g + '" role="switch" aria-checked="' + ellaP.includes(g) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
+      '<div class="hb-card ad-acc' + (libre ? ' libre' : '') + '"><h3>🔑 Acceso de administrador</h3><p class="hb-small">' + (libre ? '🔓 <b>Libre:</b> cualquier persona que abra el sitio puede entrar al modo administrador sin contraseña.' : '🔐 <b>Con contraseña:</b> solo entra quien tenga la clave (3457 u otra que hayas definido).') + '</p>' +
       swH('aj-lib', libre, libre ? '🔓 Acceso libre ACTIVADO' : '🔐 Acceso libre apagado', libre ? 'Toca para volver a pedir contraseña' : 'Toca para dejar el sitio libre') + '<p class="hb-small">Cambiar esto siempre pide la contraseña principal.</p>' +
-      '<h4 style="margin:.9rem 0 .2rem">¿Qué puede hacer quien entre sin contraseña?</h4><p class="hb-small">Las funciones apagadas piden la contraseña aunque el acceso esté libre.</p><div class="hb-list">' + Object.keys(GRUPOS_L).map((g) => '<button type="button" class="hb-item sw' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido']).includes(g) ? ' on' : '') + '" data-g="' + g + '" role="switch" aria-checked="' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido']).includes(g)) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
+      '<h4 style="margin:.9rem 0 .2rem">¿Qué puede hacer quien entre sin contraseña?</h4><p class="hb-small">Las funciones apagadas piden la contraseña aunque el acceso esté libre.</p><div class="hb-list">' + Object.keys(GRUPOS_L).map((g) => '<button type="button" class="hb-item sw' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos']).includes(g) ? ' on' : '') + '" data-g="' + g + '" role="switch" aria-checked="' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos']).includes(g)) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
       '<div class="hb-card"><h3>⏳ Línea de tiempo</h3>' + swH('aj-lin', cfg.linea_aniv !== false, '🎂 Mostrar aniversarios mensuales', cfg.linea_aniv !== false ? 'Se ven todos los meses' : 'Solo los aniversarios anuales') + '</div>' +
       '<div class="hb-card"><h3>🧩 Funciones</h3><div class="hb-list">' + Object.keys(FN_TXT).map((k) => '<button type="button" class="hb-item sw' + (f[k] ? ' on' : '') + '" data-k="' + k + '" role="switch" aria-checked="' + (f[k] ? 'true' : 'false') + '">' + FN_TXT[k][0] + '<small>' + FN_TXT[k][1] + '</small></button>').join('') + '</div></div>' +
       '<div class="hb-card"><h3>🎨 Tema</h3><label>Tema del sitio<select class="hb-in" id="aj-te">' + TEMAS.map((t) => '<option value="' + t[0] + '"' + ((cfg.tema || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label></div>' +
@@ -1356,8 +1392,33 @@
       const j = await adminPost('acceso_set', { libre: nuevo }, true);
       if (j.ok) { D.admin_libre = nuevo; saveLocal(); window.FX && FX.ok(); toast(nuevo ? '🔓 Acceso libre activado' : '🔐 Ahora se pide contraseña'); adBody(); } else err(j);
     };
+    h.querySelectorAll('.sw[data-e]').forEach((b) => b.addEventListener('click', async () => {
+      const g = b.dataset.e, nx = ellaP.includes(g) ? ellaP.filter((x) => x !== g) : ellaP.concat([g]);
+      const j = await adminPost('acceso_set', { ella_permisos: nx }); if (j.ok) { D.ella_permisos = j.ella_permisos || nx; saveLocal(); adBody(); } else err(j);
+    }));
+    const fijar = async (rol) => {
+      const j = await adminPost('disp_vincular', { rol, nombre: nombreDisp() }); if (!j.ok) return err(j);
+      const c = await devCanjear(j.codigo); if (!c.ok) { $('aj-e').textContent = ERR_VINC[c.error] || 'No se pudo vincular.'; return; }
+      window.FX && FX.ok(); toast(rol === 'ella' ? '💖 Este dispositivo quedó como el de ella' : '🙋 Este dispositivo quedó como tuyo: ya no pide contraseña'); await load().catch(() => {}); devAplicar(); buildNav(); adBody();
+    };
+    $('dv-yo').onclick = () => fijar('yo'); $('dv-ella').onclick = () => fijar('ella');
+    if ($('dv-no')) $('dv-no').onclick = () => { if (!confirm('Este dispositivo dejará de ser reconocido y volverá a pedir la contraseña. ¿Seguir?')) return; devGuardar(null); adminOff(); toast('Vínculo quitado en este dispositivo'); adBody(); };
+    const otro = async (rol) => {
+      const j = await adminPost('disp_vincular', { rol, nombre: '' }); if (!j.ok) return err(j);
+      const url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'index.html?vincular=' + j.codigo;
+      $('dv-out').innerHTML = '<div class="hb-item" style="cursor:default"><b>Código: ' + j.codigo + '</b><small>Vale 15 minutos y una sola vez. Ábrelo en el ' + (rol === 'ella' ? 'celular de ella' : 'otro dispositivo tuyo') + ':</small><small style="word-break:break-all">' + esc(url) + '</small></div><div class="ad-quick"><button class="hb-btn" id="dv-cp" type="button">📋 Copiar enlace</button>' + (navigator.share ? '<button class="hb-btn ghost" id="dv-sh" type="button">📤 Compartir</button>' : '') + '</div>';
+      $('dv-cp').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Enlace copiado ✓'); } catch (e) { toast('Copia el enlace a mano'); } };
+      if ($('dv-sh')) $('dv-sh').onclick = () => navigator.share({ title: 'Nuestro Rincón', text: 'Abre este enlace para vincular tu celular 💖', url }).catch(() => {});
+    };
+    $('dv-lk-ella').onclick = () => otro('ella'); $('dv-lk-yo').onclick = () => otro('yo');
+    $('dv-ls').onclick = async () => {
+      const j = await adminPost('disp_listar', {}); if (!j.ok) return err(j);
+      const fm = (t) => t ? new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '—';
+      $('dv-out').innerHTML = (j.dispositivos.length ? '<div class="hb-list">' + j.dispositivos.map((d) => '<div class="hb-item" style="cursor:default">' + (d.rol === 'ella' ? '💖 Ella' : '🙋 Tú') + ' · ' + esc(d.nombre || 'Dispositivo') + '<small>Vinculado ' + fm(d.creado) + ' · último uso ' + fm(d.ultimo) + '</small><button class="hb-btn ghost" data-r="' + d.id + '" type="button">Quitar</button></div>').join('') + '</div>' : '<p class="hb-small">No hay dispositivos vinculados.</p>');
+      $('dv-out').querySelectorAll('[data-r]').forEach((b) => b.onclick = async () => { if (!confirm('¿Quitar este dispositivo?')) return; const r = await adminPost('disp_revocar', { id: b.dataset.r }); if (r.ok) { toast('Dispositivo quitado'); $('dv-ls').click(); } else err(r); });
+    };
     h.querySelectorAll('.sw[data-g]').forEach((b) => b.addEventListener('click', async () => {
-      const cur1 = cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido'], g = b.dataset.g, nx = cur1.includes(g) ? cur1.filter((x) => x !== g) : cur1.concat([g]);
+      const cur1 = cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos'], g = b.dataset.g, nx = cur1.includes(g) ? cur1.filter((x) => x !== g) : cur1.concat([g]);
       const j = await adminPost('acceso_set', { permisos: nx }); if (j.ok) { D.libre_permisos = j.libre_permisos || nx; saveLocal(); adBody(); } else err(j);
     }));
     $('aj-lin').onclick = async () => { const v = cfg.linea_aniv === false; const j = await adminPost('config_guardar', { linea_aniv: v }); if (j.ok) { D.linea_aniv = v; saveLocal(); toast(v ? 'Aniversarios mensuales visibles' : 'Aniversarios mensuales ocultos'); adBody(); } else err(j); };
@@ -1560,7 +1621,7 @@
   }
   const PUSH_MOTIVO = { config: 'Los avisos todavía no están configurados.', soporte: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'En iPhone los avisos solo funcionan con la app instalada en la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio) y con iOS 16.4 o superior. Ábrela desde ese ícono y vuelve a intentar.' : 'Este navegador no permite avisos. Prueba con Chrome, o instala la app.', permiso: 'Los avisos están bloqueados. Actívalos en los ajustes del navegador (candado junto a la dirección → Notificaciones → Permitir) y vuelve a intentar.', token: 'No se pudo obtener el permiso de Firebase. Intenta de nuevo.', servidor: 'El servidor no pudo guardar este celular. Intenta de nuevo en un momento.', error: 'No se pudo activar' };
   function pushPanel() {
-    const l = pushLocal(), on = !!(l && l.token) && ('Notification' in window ? Notification.permission !== 'denied' : false), rolSel = (l && l.rol) || 'ella';
+    const l = pushLocal(), on = !!(l && l.token) && ('Notification' in window ? Notification.permission !== 'denied' : false), rolSel = (l && l.rol) || (devLocal() && devLocal().rol) || 'ella';
     modal('<h3>🔔 Avisos en este celular</h3><p class="hb-small">Te aviso cuando haya carta nueva, ventana de adviento o fecha especial, aunque tengas el celular bloqueado, directo a esta app. Sin instalar nada más. 💖</p>' +
       '<p class="hb-small"><b>' + (on ? '✅ Los avisos están activados en este celular (' + (l.rol === 'yo' ? 'tuyo' : 'de ella') + ').' : 'Todavía no están activados en este celular.') + '</b></p>' +
       (on ? '' : '<p class="hb-small">¿De quién es este celular?</p><div class="ad-quick"><button type="button" class="hb-btn' + (rolSel === 'ella' ? '' : ' ghost') + '" id="pp-r1">💖 De ella</button><button type="button" class="hb-btn' + (rolSel === 'yo' ? '' : ' ghost') + '" id="pp-r2">🙋 Mío</button></div>') +
@@ -1704,13 +1765,14 @@
       if (e.key === 'Escape') { if ($('hb-modal').classList.contains('on')) closeModal(); else if ($('hb-letter').classList.contains('on')) closeCarta(); else if ($('hb-viewer').classList.contains('on')) closeViewer(); else if ($('hb-help').classList.contains('on')) hideHelp(); else if ($('hb-nav').classList.contains('on')) toggleNav(false); }
       else if ($('hb-viewer').classList.contains('on')) { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); }
     });
+    devAplicar();
     render();
     initSiteBlock();
     const first = Promise.all([load(), loadCartas(), loadLista()]);
     let hayCache = false; try { hayCache = !!localStorage.getItem(LS); } catch (e) {}
     const introOn = PAGE === 'home' && $('intro-cal') && !$('intro-cal').classList.contains('gone');
     if (!hayCache && !introOn && window.HBusy) window.HBusy.run('Cargando nuestro rincón…', () => first);
-    first.then(() => { applyLook(); buildNav(); if (!pick && !$('hb-modal').classList.contains('on') && !$('hb-letter').classList.contains('on') && !$('hb-viewer').classList.contains('on')) rerender(); });
+    first.then(() => { devAplicar(); devVincularUrl(); applyLook(); buildNav(); if (!pick && !$('hb-modal').classList.contains('on') && !$('hb-letter').classList.contains('on') && !$('hb-viewer').classList.contains('on')) rerender(); });
     if (PAGE === 'home') {   // la ayuda de primera vez sale cuando termina la animación de entrada
       let seen = false; try { seen = localStorage.getItem('hub_visto') === '1'; } catch (e) {}
       if (!seen) {
