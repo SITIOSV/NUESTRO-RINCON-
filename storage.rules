@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function activeUser() {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+    function isAdmin() {
+      return activeUser() &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    match /fotos/{path=**} {
+      allow read: if activeUser();
+      allow write: if isAdmin() && request.resource.size < 15 * 1024 * 1024;
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

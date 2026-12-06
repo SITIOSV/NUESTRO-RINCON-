@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function activeUser() { return signedIn() && userDoc().data.status == 'active'; }
+    function isAdmin() { return activeUser() && userDoc().data.role == 'admin'; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid || isAdmin();
+      allow write: if false; // Solo Cloud Functions/Admin SDK modifica roles y permisos.
+    }
+    match /pairingCodes/{codeHash} {
+      allow read, write: if false; // Códigos nunca accesibles directamente desde el navegador.
+    }
+    match /devices/{deviceId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    // Datos de Nuestro Rincón: cualquier usuario activo puede leer; solo admin escribe,
+    // salvo las colecciones de interacción que se habilitarán con reglas específicas.
+    match /content/{document=**} {
+      allow read: if activeUser();
+      allow write: if isAdmin();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
