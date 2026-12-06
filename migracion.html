@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12060d">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-src https://www.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://firebasefunctions.googleapis.com https://us-central1-*.cloudfunctions.net https://firebaseinstallations.googleapis.com; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'">
+<meta name="robots" content="noindex,nofollow">
+<title>Migración a Firebase · Nuestro rincón</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Great+Vibes&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="hub.css">
+</head>
+<body class="doc-page">
+<main class="doc-shell">
+  <div class="doc-top">
+    <a class="doc-brand" href="index.html">Nuestro rincón</a>
+    <a class="hb-btn ghost" href="admin.html">← Volver al admin</a>
+  </div>
+
+  <header class="doc-hero">
+    <p class="home-kicker">Administración</p>
+    <h1>🔥 Migración a Firebase</h1>
+    <p class="doc-lead">Centro de migración de Nuestro Rincón. Primero se configura el acceso y se revisa el origen; los datos antiguos no se borran ni se desconectan durante esta preparación.</p>
+  </header>
+
+  <div class="doc-grid">
+    <section class="hb-card" aria-labelledby="migrar-vincular">
+      <h2 id="migrar-vincular">1. Vincular dispositivos</h2>
+      <p class="hb-small">Ambos teléfonos tendrán una identidad anónima de Firebase. El código es temporal, de un solo uso y se valida en el servidor.</p>
+      <label for="fb-code">Código de vinculación</label>
+      <input class="hb-in" id="fb-code" maxlength="8" autocomplete="one-time-code" placeholder="8 CARACTERES">
+      <div class="hb-actions">
+        <button class="hb-btn" id="fb-redeem" type="button">Vincular este dispositivo</button>
+        <button class="hb-btn ghost" id="fb-create" type="button">Generar código para ella</button>
+      </div>
+      <p id="fb-code-out" class="status" aria-live="polite">El código aparecerá aquí.</p>
+      <p id="fb-status" class="status" aria-live="polite">Comprobando configuración…</p>
+    </section>
+
+    <section class="hb-card" aria-labelledby="migrar-diagnostico">
+      <h2 id="migrar-diagnostico">2. Diagnóstico de migración</h2>
+      <ol class="steps">
+        <li><b>Datos:</b> Google Sheets contiene CONFIGURACION, EVENTOS, CARTAS, FOTOS, LUGARES, FECHAS, METAS, CAPSULAS, FAVORITOS, ADVIENTO, RESPUESTAS y otras hojas.</li>
+        <li><b>Archivos:</b> revisar fotografías y archivos alojados en Drive para trasladarlos a Firebase Storage.</li>
+        <li><b>Funciones:</b> trasladar operaciones de Apps Script a Firestore y Cloud Functions.</li>
+        <li><b>Correo:</b> eliminar el módulo de correo, sus disparadores, ajustes, hojas y permisos asociados. No se migran direcciones ni se envían mensajes.</li>
+        <li><b>Verificación:</b> comparar cantidades y muestras antes de activar Firebase como origen principal.</li>
+      </ol>
+      <p class="status"><b>Estado:</b> preparación inicial. La migración de datos aún no se ejecuta porque falta configurar el proyecto Firebase y completar el mapeo de las hojas y archivos.</p>
+    </section>
+
+    <section class="hb-card doc-span" aria-labelledby="migrar-activar">
+      <h2 id="migrar-activar">3. Antes de activar</h2>
+      <p class="hb-small">Crea <code>firebase-config.js</code> usando <code>firebase-config.example.js</code>, configura Authentication → Anonymous, Firestore, Storage y despliega las Cloud Functions. El primer administrador se autoriza una sola vez con el script local de bootstrap. No subas claves privadas al repositorio.</p>
+      <p class="hb-small">Las instrucciones completas están en <code>firebase/CONFIGURAR_FIREBASE.md</code> dentro del proyecto.</p>
+    </section>
+  </div>
+</main>
+<script src="firebase-config.js"></script>
+<script type="module" src="firebase-access.js"></script>
+</body>
+</html>

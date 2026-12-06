@@ -67,7 +67,7 @@
   window.FX = FX;
 
   /* Toque en cualquier botón: efecto de onda + sonido + vibración suave */
-  const SEL = '.hb-btn,.hb-item,.hb-chk,.hb-ib,.hb-tab,.hb-ev,.hb-ph,.ad-tile,.ad-tab,#hb-tabbar a,#hb-tabbar button,.hb-nav a';
+  const SEL = '.hb-btn,.hb-item,.hb-chk,.hb-ib,.hb-tab,.hb-ev,.hb-ph,.ad-tile,.ad-tab,#hb-tabbar a,#hb-tabbar button,.hb-nav a,.hb-nav-link,.home-quick-item,.home-group-links a';
   document.addEventListener('pointerdown', (e) => {
     const t = e.target.closest && e.target.closest(SEL); if (!t || t.disabled) return;
     if (!RM && prefs().anim && !off()) {

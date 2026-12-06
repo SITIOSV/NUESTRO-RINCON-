@@ -157,8 +157,8 @@
   }
 
   /* ---------------- Modal y clave de admin ---------------- */
-  function modal(html) { const m = $('hb-modal'); m.innerHTML = '<div class="mbox">' + html + '</div>'; m.classList.add('on'); return m; }
-  function closeModal() { const m = $('hb-modal'); m.classList.remove('on'); m.innerHTML = ''; }
+  function modal(html, cls) { const m = $('hb-modal'); m.innerHTML = '<div class="mbox' + (cls ? ' ' + cls : '') + '">' + html + '</div>'; m.classList.add('on'); m.setAttribute('aria-hidden', 'false'); return m; }
+  function closeModal() { const m = $('hb-modal'); m.classList.remove('on'); m.setAttribute('aria-hidden', 'true'); m.innerHTML = ''; }
   const LIBRE = 'libre', ESTRICTAS = { acceso_set: 1, ella_admin_leer: 1, ella_admin_set: 1, push_guardar: 1, push_borrar: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1 };
   function askKey(strict, force) {
     if (!force && adminKey && ((adminKey !== LIBRE && !isDev(adminKey)) || !strict)) return Promise.resolve(adminKey);
@@ -171,41 +171,97 @@
       $('hb-kc').onclick = () => { closeModal(); res(''); };
     });
   }
-  const ERR = { clave: 'Clave incorrecta.', bloqueado: 'Demasiados intentos. Espera unos minutos.', 'sin-clave': 'El servidor no tiene clave configurada.', ocupado: 'El servidor está ocupado, intenta otra vez.', sin_permiso: 'No tienes permiso para hacer esto 💖', dispositivo: 'Este dispositivo ya no está vinculado.', fecha: 'Fecha no válida.', datos: 'Datos no válidos.', correo: 'Correo no válido.', limite: 'Demasiados envíos, intenta más tarde.', lleno: 'Hay demasiados pendientes por aprobar.', tamano: 'La foto es demasiado grande.', tipo: 'Formato de foto no válido.', no: 'Solo el administrador principal puede hacer esto.', envio: 'Google no dejó enviar el correo.' };
+  const ERR = { clave: 'Clave incorrecta.', bloqueado: 'Demasiados intentos. Espera unos minutos.', 'sin-clave': 'El servidor no tiene clave configurada.', ocupado: 'El servidor está ocupado.', sin_permiso: 'No tienes permiso para hacer esto 💖', dispositivo: 'Este dispositivo ya no está vinculado.', fecha: 'Fecha no válida.', datos: 'Datos no válidos.', correo: 'Correo no válido.', limite: 'Demasiados envíos, intenta más tarde.', lleno: 'Hay demasiados pendientes por aprobar.', tamano: 'La foto es demasiado grande.', tipo: 'Formato de foto no válido.', no: 'Solo el administrador principal puede hacer esto.', envio: 'Google no dejó enviar el correo.' };
   async function adminPost(action, data, force) {
+    const j = await adminPostRaw(action, data, force);
+    if (j && j.ok !== true && FALLA[j.error]) { j._avisado = true; falla(j, () => adminPost(action, data, force)); }
+    return j;
+  }
+  async function adminPostRaw(action, data, force) {
     const clave = await askKey(!!ESTRICTAS[action], !!force); if (!clave) return { ok: false, error: 'cancel' };
     try {
       let j = await api('POST', null, Object.assign({ action, clave }, data));
       for (let i = 0; i < 3 && j && j.error === 'ocupado'; i++) { await new Promise((r) => setTimeout(r, 1500 + i * 1000)); j = await api('POST', null, Object.assign({ action, clave }, data)); }
       if (j && j.error === 'clave_requerida') {   // en modo libre esta función no está habilitada: pide la contraseña real
         adminKey = ''; ssSet('hb_key', '');
-        toast('Esta función no está habilitada en acceso libre. Pon la contraseña.');
+        toast('Esta acción pide la contraseña principal.');
         const k2 = await askKey(true, true); if (!k2) return { ok: false, error: 'cancel' };
         j = await api('POST', null, Object.assign({ action, clave: k2 }, data));
       }
       if (j && j.error === 'clave') { adminKey = ''; ssSet('hb_key', ''); }
-      if (j && j.error === 'dispositivo') { devGuardar(null); adminOff(); toast('Este dispositivo ya no está vinculado. Entra con la contraseña.'); }
+      if (j && j.error === 'dispositivo') { devGuardar(null); adminOff(); }
       return j || { ok: false, error: 'red' };
     } catch (e) { return { ok: false, error: 'red' }; }
   }
-  const errTxt = (j) => ERR[j && j.error] || 'No se pudo guardar. Revisa tu conexión.';
-  const toast = (t) => {
+  const errTxt = (j) => (j && j._avisado ? '' : ERR[j && j.error] || 'No se pudo guardar. Revisa tu conexión.');
+  /* Errores de infraestructura: siempre el mismo aviso, con una acción clara. Los de contenido (datos, envío…) los muestra cada pantalla. */
+  const FALLA = { ocupado: ['El servidor está ocupado.', 'Reintentar'], red: ['Sin conexión.', 'Reintentar'], clave: ['Contraseña incorrecta.', 'Poner contraseña'], bloqueado: ['Demasiados intentos. Espera unos minutos.'], limite: ['Demasiados intentos. Espera un rato.'], sin_permiso: ['No tienes permiso para hacer esto 💖'], dispositivo: ['Este dispositivo ya no está vinculado.', 'Poner contraseña'], no: ['Solo el administrador principal puede hacer esto.'] };
+  function falla(j, redo) { const f = FALLA[j.error]; if (!f) return; toast(f[0], f[1] && redo ? { txt: f[1], fn: j.error === 'clave' || j.error === 'dispositivo' ? () => { adminKey = ''; ssSet('hb_key', ''); redo(); } : redo } : null); }
+  const toast = (t, acc) => {
+    if (!t) return;
     let el = $('r12-toast');
     if (!el) { el = document.createElement('div'); el.id = 'r12-toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.style.zIndex = '2147483100';          // por encima de cualquier ventana (modal de admin, visor, etc.)
-    el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 5000);
+    el.textContent = t;
+    if (acc && acc.fn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tt-act'; b.textContent = acc.txt; b.onclick = () => { el.classList.remove('show'); acc.fn(); }; el.appendChild(document.createTextNode(' ')); el.appendChild(b); }
+    el.classList.toggle('con-accion', !!(acc && acc.fn)); el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), acc ? 10000 : 5000);
   };
 
   /* ---------------- Navegación entre páginas ---------------- */
   const PAGES = [['home', 'index.html', '🏠', 'Inicio'], ['adviento', 'adviento.html', '🎄', 'Calendario de adviento', 0, 'adviento'], ['regalo', 'regalo.html', '🎁', 'Regalo y calendario'], ['lugares', 'lugares.html', '📍', 'Lugares visitados'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['fechas', 'fechas.html', '📅', 'Fechas importantes'], ['cartas', 'cartas.html', '✉️', 'Cartas diarias'], ['linea', 'linea.html', '⏳', 'Línea de tiempo'], ['favoritos', 'favoritos.html', '♥', 'Favoritos'], ['metas', 'metas.html', '🌟', 'Sueños y metas', 0, 'metas'], ['capsulas', 'capsulas.html', '📮', 'Cápsulas del tiempo', 0, 'capsulas'], ['musica', 'musica.html', '🎵', 'Música', 0, 'musica'], ['retro', 'retro.html', '✨', 'Retrospectiva', 0, 'retro'], ['resumen', 'resumen.html', '✨', 'Nuestro año', 0, 'resumen'], ['pend', 'pendientes.html', '📥', 'Pendientes', 'adm'], ['admin', 'admin.html', '🛠', 'Panel admin', 'adm']];
-  const pageUrl = (n) => (PAGES.find((x) => x[0] === n) || PAGES[0])[1];
-  function buildNav() {
-    $('hb-nav').innerHTML = PAGES.filter(featOn).map((p) => '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (p[0] === PAGE ? 'cur' : '') + '"><span>' + p[2] + '</span>' + p[3] + '</a>').join('') + (FN().temas ? '<a role="button" tabindex="0" id="hb-nav-look"><span>🎨</span>Apariencia</a>' : '') + '<a role="button" tabindex="0" id="hb-nav-help"><span>🛠</span>Admin</a>';
-    const h = $('hb-nav-help'), go = () => onAdminMenu();
-    const lk = $('hb-nav-look'); if (lk) { lk.addEventListener('click', () => { toggleNav(false); aparienciaPanel(); }); lk.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNav(false); aparienciaPanel(); } }); }
-    h.addEventListener('click', go); h.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  const NAV_GROUPS = [
+    ['Cada día', ['home', 'cartas', 'fechas']],
+    ['Recuerdos', ['fotos', 'lugares', 'linea', 'favoritos']],
+    ['Sorpresas', ['regalo', 'adviento', 'capsulas', 'metas', 'musica', 'retro', 'resumen']],
+    ['Administración', ['pend', 'admin']]
+  ];
+  const pageById = (n) => PAGES.find((x) => x[0] === n);
+  const pageUrl = (n) => (pageById(n) || PAGES[0])[1];
+  function navItem(p) {
+    const cur = p[0] === PAGE;
+    return '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (cur ? 'cur' : '') + '"' + (cur ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + p[2] + '</span>' + p[3] + '</a>';
   }
-  function toggleNav(on) { $('hb-nav').classList.toggle('on', on); $('hb-scrim').classList.toggle('on', on); $('hb-burger').setAttribute('aria-expanded', on ? 'true' : 'false'); $('hb-burger').textContent = on ? '✕' : '☰'; }
+  function buildNav() {
+    const groups = NAV_GROUPS.map(([label, ids]) => {
+      const items = ids.map(pageById).filter((p) => p && featOn(p) && (!p[4] || admin));
+      return items.length ? '<div class="hb-nav-group"><span class="hb-nav-label">' + label + '</span>' + items.map(navItem).join('') + '</div>' : '';
+    }).join('');
+    const extras = (FN().temas ? '<button type="button" class="hb-nav-link" id="hb-nav-look"><span aria-hidden="true">🎨</span>Apariencia</button>' : '') + '<button type="button" class="hb-nav-link" id="hb-nav-help"><span aria-hidden="true">🛠</span>' + (admin ? 'Panel admin' : 'Admin') + '</button>';
+    $('hb-nav').innerHTML = '<div class="hb-nav-head"><div class="hb-nav-brand"><b>Nuestro rincón</b><small>Un lugar para los dos</small></div><button type="button" class="hb-nav-close" id="hb-nav-close" aria-label="Cerrar menú">✕</button></div>' + groups + '<div class="hb-nav-group"><span class="hb-nav-label">Preferencias</span>' + extras + '</div>';
+    $('hb-nav-close').addEventListener('click', () => toggleNav(false));
+    $('hb-nav-help').addEventListener('click', () => onAdminMenu());
+    const lk = $('hb-nav-look');
+    if (lk) lk.addEventListener('click', () => { toggleNav(false); aparienciaPanel(); });
+    syncNavA11y();
+  }
+  const navDesktop = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
+  function syncNavA11y() {
+    const nav = $('hb-nav');
+    if (!nav) return;
+    const open = nav.classList.contains('on');
+    const desktop = !!(navDesktop && navDesktop.matches);
+    nav.setAttribute('aria-hidden', desktop || open ? 'false' : 'true');
+    try { nav.inert = !desktop && !open; } catch (e) {}
+    const more = $('hb-tb-more');
+    if (more) more.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function toggleNav(on) {
+    const nav = $('hb-nav');
+    const wasInside = nav.contains(document.activeElement);
+    nav.classList.toggle('on', on);
+    $('hb-scrim').classList.toggle('on', on);
+    $('hb-burger').setAttribute('aria-expanded', on ? 'true' : 'false');
+    $('hb-burger').setAttribute('aria-label', on ? 'Cerrar menú' : 'Menú');
+    $('hb-burger').textContent = on ? '✕' : '☰';
+    syncNavA11y();
+    if (on) { const first = nav.querySelector('a, button'); if (first) setTimeout(() => first.focus(), 60); }
+    else if (wasInside) $('hb-burger').focus();
+  }
+  if (navDesktop) {
+    const onNavMQ = () => syncNavA11y();
+    if (navDesktop.addEventListener) navDesktop.addEventListener('change', onNavMQ);
+    else if (navDesktop.addListener) navDesktop.addListener(onNavMQ);
+  }
   function closeHub() { location.href = 'regalo.html'; }
   /* Cambia de sección: si es la página actual solo se redibuja; si no, se abre su propio HTML. */
   function goto(name) {
@@ -266,7 +322,27 @@
         return '';
       }
     };
-    w.innerHTML = (offline && !loaded ? '<p class="hb-small" style="margin-bottom:.6rem">Sin conexión · mostrando lo último guardado.</p>' : '') + HOME_ORDER.map((k) => (cards[k] ? cards[k]() : '')).join('') + recuerdoCard() + '<div class="hb-card"><h3>Ir a…</h3><div class="hb-links">' + PAGES.filter((p) => p[0] !== 'home' && !p[4] && featOn(p)).map((p) => '<a class="hb-btn ghost" href="' + p[1] + '">' + p[2] + ' ' + p[3] + '</a>').join('') + '</div></div><div class="hb-card"><h3>＋ Un recuerdo tuyo</h3><p>¿Una nota o una foto que quieras agregar a nuestro rincón?</p><button class="hb-btn" data-act="add" type="button">Agregar un recuerdo</button></div>';
+    const dateLabel = (() => {
+      let s;
+      try { s = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/El_Salvador' }).format(new Date()); }
+      catch (e) { s = fmtDate(todayStr()); }
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    })();
+    const hayCarta = dispCartas().some((x) => x.fecha === hoyCartas());
+    const feed = HOME_ORDER.filter((k) => k !== 'juntos').map((k) => (cards[k] ? cards[k]() : '')).filter(Boolean).join('');
+    const hints = { cartas: 'Una para cada día', fotos: 'Nuestros momentos', lugares: 'Donde hemos estado', regalo: 'La sorpresa y el calendario' };
+    const quick = ['cartas', 'fotos', 'lugares', 'regalo'].map(pageById).filter((p) => p && featOn(p) && (!p[4] || admin)).map((p) => '<a class="home-quick-item" href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span><b>' + p[3] + '</b><small>' + (hints[p[0]] || '') + '</small></a>').join('');
+    const groups = NAV_GROUPS.filter(([label]) => label !== 'Administración').map(([label, ids]) => {
+      const items = ids.map(pageById).filter((p) => p && p[0] !== 'home' && featOn(p) && (!p[4] || admin));
+      return items.length ? '<div class="home-group"><b>' + label + '</b><div class="home-group-links">' + items.map((p) => '<a href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span> ' + p[3] + '</a>').join('') + '</div></div>' : '';
+    }).join('');
+    w.innerHTML = (offline && !loaded ? '<p class="hb-small hb-mb-1">Sin conexión · mostrando lo último guardado.</p>' : '') +
+      '<section class="home-hero" aria-labelledby="home-greeting"><p class="home-kicker">Nuestro rincón</p><h2 class="home-greeting" id="home-greeting">Hola, mi amor</h2><p class="home-date">' + dateLabel + '</p>' + (FN().contador ? '<div id="hb-juntos" class="home-counter"></div>' : '<p class="home-date">Un lugar para guardar lo nuestro.</p>') + '<div class="home-actions">' + (hayCarta ? '<button class="hb-btn" data-act="carta" type="button">💌 Leer la carta de hoy</button>' : '<a class="hb-btn" href="cartas.html">💌 Ver cartas</a>') + '<a class="hb-btn ghost" href="regalo.html">🎁 Abrir el regalo</a></div></section>' +
+      (quick ? '<nav class="home-quick" aria-label="Accesos rápidos">' + quick + '</nav>' : '') +
+      (feed ? '<div class="home-section"><h3>Lo de hoy</h3></div><div class="home-feed">' + feed + '</div>' : '') +
+      recuerdoCard() +
+      '<div class="home-section"><h3>Explorar</h3></div><div class="home-groups">' + groups + '</div>' +
+      '<div class="hb-card home-add"><h3>＋ Un recuerdo tuyo</h3><p>¿Una nota o una foto que quieras agregar a nuestro rincón?</p><button class="hb-btn" data-act="add" type="button">Agregar un recuerdo</button></div>';
     w.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => goto(b.dataset.go)));
     w.querySelectorAll('[data-act="regalo"]').forEach((b) => b.addEventListener('click', closeHub));
     w.querySelectorAll('[data-act="carta"]').forEach((b) => b.addEventListener('click', () => openCarta(hoyCartas())));
@@ -276,10 +352,10 @@
     const j = $('hb-juntos'); if (j) { paintJuntos(j); tick = setInterval(() => paintJuntos(j), 1000); }
   }
   function paintJuntos(el) {
-    const d = diffNow(); let h = '<h3>⏳ Días juntos</h3>';
-    if (!d) h += '<p>Falta la fecha en la que empezamos.</p>';
-    else if (d.fut) h += '<p>Nuestra historia empieza pronto…</p>';
-    else h += '<div class="hb-big">Llevamos ' + [d.y ? pl(d.y, 'año', 'años') : '', d.mo ? pl(d.mo, 'mes', 'meses') : '', pl(d.d, 'día', 'días')].filter(Boolean).join(', ') + '</div><p>' + pl(d.h, 'hora', 'horas') + ', ' + pl(d.mi, 'minuto', 'minutos') + ' y ' + pl(d.s, 'segundo', 'segundos') + '</p><p class="hb-small">' + d.total.toLocaleString('es') + ' días en total</p>';
+    const d = diffNow(); let h = '<p class="home-counter-label">⏳ Días juntos</p>';
+    if (!d) h += '<p class="home-counter-detail">Falta la fecha en la que empezamos.</p>';
+    else if (d.fut) h += '<p class="home-counter-detail">Nuestra historia empieza pronto…</p>';
+    else h += '<div class="home-counter-value">Llevamos ' + [d.y ? pl(d.y, 'año', 'años') : '', d.mo ? pl(d.mo, 'mes', 'meses') : '', pl(d.d, 'día', 'días')].filter(Boolean).join(', ') + '</div><p class="home-counter-detail">' + pl(d.h, 'hora', 'horas') + ', ' + pl(d.mi, 'minuto', 'minutos') + ' y ' + pl(d.s, 'segundo', 'segundos') + '</p><p class="hb-small">' + d.total.toLocaleString('es') + ' días en total</p>';
     h += '<button class="hb-btn ghost hb-adm" id="hb-fi" type="button">✎ Fecha de inicio</button>';
     if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; const b = $('hb-fi'); if (b) b.onclick = editInicio; }
   }
@@ -980,21 +1056,10 @@
     };
     $('ad-o').onclick = go; k.onkeydown = (e) => { if (e.key === 'Enter') go(); }; $('ad-c').onclick = closeModal;
   }
-  function adminPanel() {
-    modal('<h3>🛠 Administrador</h3><p class="hb-small">Modo administrador activo. En cada sección verás los botones ✎ y ＋ para editar.</p><a class="hb-btn" id="ap-pc" href="admin.html" style="text-decoration:none;text-align:center">🧭 Abrir el panel completo</a><button class="hb-btn" id="ap-s" type="button">SOPORTE</button><button class="hb-btn" id="ap-12" type="button">🎁 Sorpresa 12/12 (bloquear / desbloquear)</button><button class="hb-btn" id="ap-c" type="button">📬 Correos (los dos)</button><button class="hb-btn" id="ap-fn" type="button">⚙️ Funciones (sí / no)</button>' + (FN().estado ? '<button class="hb-btn" id="ap-st" type="button">🩺 Estado del sistema</button>' : '') + (ss('hb_rol') === 'ella' ? '' : '<button class="hb-btn" id="ap-e" type="button">👩 Acceso de ella</button>') + '<button class="hb-btn ghost" id="ap-h" type="button">❔ Ayuda de bienvenida</button><button class="hb-btn ghost" id="ap-o" type="button">Salir del modo admin</button><button class="hb-btn ghost" id="ap-x" type="button">Cerrar</button>');
-    $('ap-x').onclick = closeModal; $('ap-s').onclick = soporte; $('ap-fn').onclick = funcionesPanel; if ($('ap-st')) $('ap-st').onclick = estadoPanel;
-    if ($('ap-e')) $('ap-e').onclick = accesoElla;
-    if ($('ap-c')) $('ap-c').onclick = adminCorreos;
-    $('ap-12').onclick = async () => {
-      let st = null; try { st = await api('GET', { action: 'estado' }); } catch (e) {}
-      if (!st || st.ok !== true) { toast('No se pudo leer el estado. Revisa tu conexión.'); return; }
-      const nuevo = !st.habilitado_12;
-      if (!confirm(nuevo ? 'La sorpresa del 12 está BLOQUEADA. ¿Desbloquearla ahora?' : 'La sorpresa del 12 está DESBLOQUEADA. ¿Volver a bloquearla?')) return;
-      const j = await adminPost('sorpresa_set', { habilitada: nuevo });
-      if (j.ok) { await load(); closeModal(); toast(j.habilitado_12 ? '🎁 Sorpresa del 12 desbloqueada' : '🔒 Sorpresa del 12 bloqueada'); if (cur === 'home') render(); } else if (j.error !== 'cancel') toast(errTxt(j));
-    };
-    $('ap-o').onclick = () => { admin = false; adminKey = ''; ssSet('hb_admin', ''); ssSet('hb_key', ''); ssSet('hb_rol', ''); ssSet('hb_nodev', '1'); document.body.classList.remove('hb-admin'); closeModal(); toast('Modo administrador apagado'); if (cur === 'pend') render(); };
-  }
+  /* Un solo panel de administración: lo que antes era la ventana «🛠 Administrador» ahora abre el panel completo. */
+  function adminPanel() { if (cur === 'admin') vAdmin(); else location.href = 'admin.html'; }
+  function irTab(t) { adTab = t; ssSet('hb_adtab', t); if (cur === 'admin') vAdmin(); else location.href = 'admin.html'; }
+  const estadoPanel = () => irTab('estado');
   async function accesoElla() {
     const r = await adminPost('ella_admin_leer', {}); if (!r.ok) { if (r.error !== 'cancel') toast(errTxt(r)); return; }
     modal('<h3>👩 Acceso de ella</h3><p class="hb-small">Si lo activas, ella puede entrar al modo administrador con su propia contraseña y usar las mismas funciones que tú (menos cambiar este acceso).</p>' +
@@ -1032,7 +1097,7 @@
   }
 
   /* ================= v14 · interruptores, apariencia y secciones nuevas ================= */
-  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1, adviento: 1, respuestas: 1, resumen: 1, intro_calendario: 1, intro_final: 1, regalo_calendario: 0, contador: 1, tarjeta_fechas: 1, tarjeta_sorpresa: 1 };
+  const FN_D = { estado: 1, validar: 1, correo_carta: 0, hace_anio: 1, por_visitar: 1, metas: 1, capsulas: 1, musica: 1, retro: 1, album: 1, aniv_mes: 1, temas: 1, barra: 1, feedback: 1, lecturas: 1, adviento: 1, respuestas: 1, resumen: 1, intro_calendario: 1, intro_final: 1, regalo_calendario: 1, contador: 1, tarjeta_fechas: 1, tarjeta_sorpresa: 1 };
   function FN() {
     const f = Object.assign({}, FN_D), s = D && D.fn;
     if (s && typeof s === 'object') Object.keys(s).forEach((k) => { f[k] = s[k] === true || s[k] === 'TRUE' || s[k] === 1 || s[k] === 'true'; });
@@ -1069,7 +1134,7 @@
   function buildTabbar() {
     let b = $('hb-tabbar'); if (!b) { b = document.createElement('nav'); b.id = 'hb-tabbar'; b.setAttribute('aria-label', 'Acceso rápido'); document.body.appendChild(b); }
     const t = [['home', 'index.html', '🏠', 'Inicio'], ['cartas', 'cartas.html', '✉️', 'Cartas'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['lugares', 'lugares.html', '📍', 'Lugares']];
-    b.innerHTML = t.map((x) => '<a href="' + x[1] + '"' + (x[0] === PAGE ? ' class="cur" aria-current="page"' : '') + '><span>' + x[2] + '</span>' + x[3] + '</a>').join('') + '<button type="button" id="hb-tb-more"><span>☰</span>Más</button>';
+    b.innerHTML = t.map((x) => '<a href="' + x[1] + '"' + (x[0] === PAGE ? ' class="cur" aria-current="page"' : '') + '><span aria-hidden="true">' + x[2] + '</span>' + x[3] + '</a>').join('') + '<button type="button" id="hb-tb-more" aria-controls="hb-nav" aria-expanded="false" aria-label="Más secciones"><span aria-hidden="true">☰</span>Más</button>';
     $('hb-tb-more').onclick = () => toggleNav(true);
   }
 
@@ -1212,53 +1277,28 @@
 
   /* ---- Paneles de administración: Funciones y Estado del sistema ---- */
   const FN_TXT = { estado: ['🩺 Estado del sistema', 'Panel para revisar que todo funcione.'], validar: ['🛡 Datos a prueba de idioma', 'Revisa y repara fechas y coordenadas.'], correo_carta: ['💌 Carta por correo', 'Envía el texto de la carta a las 8:00 a. m.'], hace_anio: ['🌅 Hace un año hoy', 'Recuerdo del día en Inicio.'], por_visitar: ['⭐ Lugares por visitar', 'Lista de lugares pendientes.'], metas: ['🌟 Sueños y metas', 'Lista de metas que se marcan.'], capsulas: ['📮 Cápsulas del tiempo', 'Mensajes que se abren en el futuro.'], musica: ['🎵 Música', 'Canción del día y playlist.'], retro: ['✨ Retrospectiva anual', 'Resumen del año desde el 1 de diciembre.'], album: ['📖 Álbum con historia', 'Fotos ordenadas mes a mes.'], aniv_mes: ['🎂 Aniversarios mensuales', 'Mini sorpresa cada mes.'], temas: ['🎨 Temas de temporada', 'Navidad, San Valentín y 12/12.'], barra: ['📱 Barra inferior (móvil)', 'Botones rápidos abajo.'], feedback: ['🔔 Sonido, vibración y toques', 'Efectos al tocar, abrir cartas y marcar favoritos.'], intro_calendario: ['🗓 Calendario con “clip, clip”', 'Animación de entrada que va tachando las fechas.'], intro_final: ['💖 “Te amo” del día', 'Final de la animación: 40 textos y 20 escenas.'], regalo_calendario: ['🎁 Calendario animado en regalo.html', 'Tachado de fechas al abrir la página del regalo.'], contador: ['⏱ Contador de días juntos', 'Tarjeta en Inicio.'], tarjeta_fechas: ['📅 Tarjeta de fechas en Inicio', 'Próximas fechas importantes.'], tarjeta_sorpresa: ['🎁 Tarjeta de la sorpresa 12/12', 'Estado de la sorpresa en Inicio.'], respuestas: ['💬 Respuestas de ella', 'Botón “Responderte” en cartas y adviento.'], resumen: ['✨ Nuestro año (31/12)', 'Resumen anual para ella.'], adviento: ['🎄 Calendario de adviento', 'Ventanas del 1 al 24 de diciembre.'], lecturas: ['👁 Saber si abre las cartas', 'Registra cuándo ella abre cada carta diaria.'] };
-  function funcionesPanel() {
-    const draw = () => {
-      const f = FN(), cfg = D;
-      modal('<h3>⚙️ Funciones</h3><p class="hb-small">Enciende o apaga cada novedad. El cambio se guarda al tocar.</p><div class="hb-list">' + Object.keys(FN_TXT).map((k) => '<button type="button" class="hb-item sw' + (f[k] ? ' on' : '') + '" data-k="' + k + '" role="switch" aria-checked="' + (f[k] ? 'true' : 'false') + '">' + FN_TXT[k][0] + '<small>' + FN_TXT[k][1] + ' · <b>' + (f[k] ? 'SÍ' : 'NO') + '</b></small></button>').join('') + '</div>' +
-        '<label>Tema del sitio<select class="hb-in" id="fn-tema">' + TEMAS.map((t) => '<option value="' + t[0] + '"' + ((cfg.tema || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' +
-        '<label>Correos (estilo)<select class="hb-in" id="fn-ct"><option value="oscuro"' + (cfg.correo_tema === 'claro' || cfg.correo_tema === 'auto' ? '' : ' selected') + '>Oscuro</option><option value="claro"' + (cfg.correo_tema === 'claro' ? ' selected' : '') + '>Claro</option><option value="auto"' + (cfg.correo_tema === 'auto' ? ' selected' : '') + '>Automático</option></select></label>' +
-        '<label>La carta por correo va a<select class="hb-in" id="fn-ca">' + [['ella', 'Ella'], ['yo', 'Yo'], ['ambos', 'Los dos']].map((o) => '<option value="' + o[0] + '"' + ((cfg.carta_correo_a || 'ella') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
-        '<button class="hb-btn ghost" id="fn-pr" type="button">✉ Probar carta de hoy (a mi correo)</button><div class="err" id="fn-e"></div><button class="hb-btn" id="fn-x" type="button">Cerrar</button>');
-      $('fn-x').onclick = closeModal;
-      $('hb-modal').querySelectorAll('.sw').forEach((b) => b.addEventListener('click', async () => {
-        const k = b.dataset.k, on = !FN()[k], j = await adminPost('config_guardar', { fn: { [k]: on } });
-        if (j.ok) { D.fn = Object.assign({}, D.fn || {}, { [k]: on }); saveLocal(); buildNav(); buildTabbar(); applyLook(); funcionesPanel(); } else if (j.error !== 'cancel') $('fn-e').textContent = errTxt(j);
-      }));
-      const sel = (id, key) => { $(id).onchange = async () => { const v = $(id).value, j = await adminPost('config_guardar', { [key]: v }); if (j.ok) { D[key] = v; saveLocal(); applyLook(); toast('Guardado'); } else if (j.error !== 'cancel') $('fn-e').textContent = errTxt(j); }; };
-      sel('fn-tema', 'tema'); sel('fn-ct', 'correo_tema'); sel('fn-ca', 'carta_correo_a');
-      $('fn-pr').onclick = async () => { const j = await adminPost('carta_correo_prueba', { rol: 'yo' }); if (j.ok) toast('✉ Prueba enviada. Revisa tu bandeja.'); else if (j.error !== 'cancel') $('fn-e').textContent = j.error === 'sin-correos' ? 'Falta guardar tu correo (Admin → Correos).' : j.error === 'vacia' ? 'No hay carta escrita para hoy.' : errTxt(j); };
-    };
-    draw();
+  /* Preferencias de ESTE dispositivo: las usan la ventana «Apariencia» del menú y Ajustes → Este dispositivo. */
+  function prefsHtml() {
+    const p = prefs(), f = FN(), sw = (k, t, on, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" data-p="' + k + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
+    return (f.temas ? '<label>Tema<select class="hb-in" data-pt><option value="">Como lo puso el administrador</option>' + TEMAS.map((t) => '<option value="' + t[0] + '"' + (p.tema === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' : '') +
+      '<label>Tamaño de letra: <b data-pfv>' + p.fuente + '%</b><input data-pf type="range" min="90" max="140" step="5" value="' + p.fuente + '"></label>' +
+      sw('anim', 'Animaciones', p.anim) + sw('sonido', 'Sonidos suaves', p.sonido !== false) + sw('vib', 'Vibración suave al tocar', p.vib, navigator.vibrate ? '' : 'no disponible en este teléfono') + sw('alto', 'Lectura con más contraste', p.alto);
   }
-  const NIV = { ok: ['✅', 'ok'], info: ['ℹ️', 'info'], aviso: ['⚠️', 'warn'], error: ['❌', 'bad'] };
-  async function estadoPanel() {
-    const j = await adminPost('sistema_estado', {});
-    if (!j.ok) { if (j.error !== 'cancel') toast(errTxt(j)); return; }
-    const ds = j.datos || [];
-    modal('<h3>🩺 Estado del sistema</h3><p class="hb-small">Versión del servidor: ' + esc(j.version) + ' · hoy: ' + esc(j.hoy) + '</p><div class="hb-list">' + (j.checks || []).map((c) => { const n = NIV[c.n] || NIV.info; return '<div class="hb-item st-' + n[1] + '">' + n[0] + ' ' + esc(c.t) + '<small>' + esc(c.d) + '</small></div>'; }).join('') + '</div>' +
-      (FN().validar ? '<h3 style="margin-top:.8rem">🛡 Datos</h3>' + (ds.length ? '<div class="hb-list">' + ds.slice(0, 30).map((d) => '<div class="hb-item st-' + (NIV[d.nivel] || NIV.info)[1] + '">' + (NIV[d.nivel] || NIV.info)[0] + ' ' + esc(d.hoja) + '<small>' + esc(d.detalle) + '</small></div>').join('') + '</div>' : '<p>✅ Todos los datos se ven bien.</p>') + '<button class="hb-btn" id="es-r" type="button">🔧 Reparar datos</button>' : '') +
-      '<div class="err" id="es-e"></div><div class="row"><button class="hb-btn ghost" id="es-u" type="button">Actualizar</button><button class="hb-btn ghost" id="es-x" type="button">Cerrar</button></div>');
-    $('es-x').onclick = closeModal; $('es-u').onclick = estadoPanel;
-    if ($('es-r')) $('es-r').onclick = async () => { const r = await adminPost('sistema_reparar', {}); if (r.ok) { toast('Reparado: ' + (r.reparados || 0) + ' dato(s)'); await load(); estadoPanel(); } else if (r.error !== 'cancel') $('es-e').textContent = errTxt(r); };
+  function prefsBind(root, redo) {
+    const t = root.querySelector('[data-pt]'), f = root.querySelector('[data-pf]');
+    if (t) t.onchange = () => setPref('tema', t.value);
+    f.oninput = () => { root.querySelector('[data-pfv]').textContent = f.value + '%'; setPref('fuente', Number(f.value)); };
+    root.querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, b.dataset.p === 'sonido' ? prefs().sonido === false : !prefs()[b.dataset.p]); redo(); }));
   }
   function aparienciaPanel() {
-    const p = prefs(), f = FN();
-    modal('<h3>🎨 Apariencia</h3><p class="hb-small">Se guarda solo en este dispositivo.</p>' + (f.temas ? '<label>Tema<select class="hb-in" id="ap-t"><option value="">Como lo puso el administrador</option>' + TEMAS.map((t) => '<option value="' + t[0] + '"' + (p.tema === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' : '') +
-      '<label>Tamaño de letra: <b id="ap-fv">' + p.fuente + '%</b><input id="ap-f" type="range" min="90" max="140" step="5" value="' + p.fuente + '"></label>' +
-      '<button type="button" class="hb-item sw' + (p.anim ? ' on' : '') + '" data-p="anim" role="switch" aria-checked="' + p.anim + '">Animaciones<small>' + (p.anim ? 'SÍ' : 'NO') + '</small></button>' +
-      '<button type="button" class="hb-item sw' + (p.sonido !== false ? ' on' : '') + '" data-p="sonido" role="switch" aria-checked="' + (p.sonido !== false) + '">Sonidos suaves<small>' + (p.sonido !== false ? 'SÍ' : 'NO') + '</small></button>' + '<button type="button" class="hb-item sw' + (p.vib ? ' on' : '') + '" data-p="vib" role="switch" aria-checked="' + p.vib + '">Vibración suave al tocar<small>' + (p.vib ? 'SÍ' : 'NO') + '</small></button>' +
-      '<button type="button" class="hb-item sw' + (p.alto ? ' on' : '') + '" data-p="alto" role="switch" aria-checked="' + p.alto + '">Lectura con más contraste<small>' + (p.alto ? 'SÍ' : 'NO') + '</small></button><button class="hb-btn ghost" id="ap-nt" type="button">🔔 Notificaciones en este celular</button><button class="hb-btn ghost" id="ap-in" type="button">📲 Instalar la app</button><button class="hb-btn" id="ap-ok" type="button">Listo</button>');
-    $('ap-ok').onclick = closeModal;
-    $('ap-nt').onclick = () => { closeModal(); avisosPanel(); }; $('ap-in').onclick = () => { closeModal(); instalarApp(); };
-    if ($('ap-t')) $('ap-t').onchange = () => setPref('tema', $('ap-t').value);
-    $('ap-f').oninput = () => { $('ap-fv').textContent = $('ap-f').value + '%'; setPref('fuente', Number($('ap-f').value)); };
-    $('hb-modal').querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, b.dataset.p === 'sonido' ? prefs().sonido === false : !prefs()[b.dataset.p]); aparienciaPanel(); }));
+    modal('<h3>🎨 Apariencia</h3><p class="hb-small">Se guarda solo en este dispositivo.</p>' + prefsHtml() + '<button class="hb-btn ghost" id="ap-nt" type="button">🔔 Avisos en este celular</button><button class="hb-btn ghost" id="ap-in" type="button">📲 Instalar la app</button><button class="hb-btn" id="ap-ok" type="button">Listo</button>');
+    $('ap-ok').onclick = closeModal; $('ap-nt').onclick = () => { closeModal(); avisosPanel(); }; $('ap-in').onclick = () => { closeModal(); instalarApp(); };
+    prefsBind($('hb-modal'), aparienciaPanel);
   }
 
   /* ================= v15 · PANEL ADMIN centralizado (admin.html) ================= */
   let adTab = ss('hb_adtab') || 'resumen', adData = null;
-  const AD_TABS = [['resumen', '🏠', 'Resumen'], ['cartas', '💌', 'Cartas'], ['sitio', '🔒', 'Sitio'], ['personas', '👥', 'Personas'], ['ajustes', '⚙️', 'Ajustes']];
+  const AD_TABS = [['resumen', '🏠', 'Resumen'], ['cartas', '💌', 'Cartas'], ['avisos', '🔔', 'Avisos'], ['sitio', '🔒', 'Sitio'], ['personas', '👥', 'Personas'], ['ajustes', '⚙️', 'Ajustes'], ['estado', '🩺', 'Estado']];
   const swH = (id, on, t, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" id="' + id + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
   const quienEs = () => { const dv = devLocal(); if (dv) return dv.rol === 'ella' ? 'ella' : 'yo'; return ss('hb_rol') === 'ella' ? 'ella' : 'yo'; };
   async function adminDatos(force) {
@@ -1284,25 +1324,26 @@
   async function adBody() {
     const host = $('ad-body'); if (!host) return;
     const tab = adTab; host.innerHTML = '<p class="hb-small">Cargando…</p>';
-    const A = await adminDatos(); if (cur !== 'admin' || tab !== adTab || !$('ad-body')) return;
-    ({ resumen: adResumen, cartas: adCartas, sitio: adSitio, personas: adPersonas, ajustes: adAjustes })[tab](host, A);
+    const A = ['avisos', 'personas', 'ajustes', 'estado'].includes(tab) ? null : await adminDatos(); if (cur !== 'admin' || tab !== adTab || !$('ad-body')) return;
+    ({ resumen: adResumen, cartas: adCartas, avisos: adAvisos, sitio: adSitio, personas: adPersonas, ajustes: adAjustes, estado: adEstado })[tab](host, A);
   }
   const adRefresh = async () => { adData = null; await adBody(); };
   function adResumen(h, A) {
     const L = A.lec, E = A.est, hoy = hoyCartas();
     const disp = L ? L.cartas.filter((c) => !c.futura && c.escrita && !c.bloqueada) : [], leidas = disp.filter((c) => c.leida), hoyC = L && L.cartas.find((c) => c.fecha === hoy);
-    const sin = disp.filter((c) => !c.leida).slice(-5).reverse();
+    const sin = disp.filter((c) => !c.leida).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
     const sitioOff = E && E.sitio_bloqueado, pg = (E && E.paginas_bloqueadas) || [];
     h.innerHTML = '<div class="ad-grid">' +
       '<button class="ad-tile" type="button" data-go="cartas"><span>💌</span><b>' + (L ? leidas.length + ' / ' + disp.length : '—') + '</b><small>cartas abiertas por ella</small></button>' +
       '<button class="ad-tile" type="button" data-go="cartas"><span>' + (hoyC ? (hoyC.leida ? '✅' : '⏳') : '📭') + '</span><b>' + (hoyC ? (hoyC.leida ? 'Leída' : 'Sin abrir') : 'Sin carta') + '</b><small>carta de hoy</small></button>' +
       '<button class="ad-tile" type="button" data-go="sitio"><span>' + (sitioOff ? '🔴' : '🟢') + '</span><b>' + (sitioOff ? 'Bloqueado' : pg.length ? pg.length + ' pág. bloq.' : 'Activo') + '</b><small>estado del sitio</small></button>' +
       '<button class="ad-tile" type="button" data-go="sitio"><span>' + (E && E.habilitado_12 ? '🎁' : '🔒') + '</span><b>' + (E && E.habilitado_12 ? 'Desbloqueada' : 'Bloqueada') + '</b><small>sorpresa del 12/12</small></button></div>' +
-      (sin.length ? '<div class="hb-card"><h3>👀 Cartas sin abrir</h3><p class="hb-small">Las últimas que ella aún no ha abierto:</p>' + sin.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo || 'Sin título') + '</small></button>').join('') + '</div>' : (L ? '<div class="hb-card"><p>✅ Ella ha abierto todas las cartas disponibles.</p></div>' : '')) +
+      (sin.length ? '<div class="hb-card"><h3>👀 Cartas sin abrir</h3><div class="ad-summary"><span class="ad-sum-num">' + sin.length + '</span><p class="hb-small">' + (sin.length === 1 ? 'carta pendiente' : 'cartas pendientes') + ' · la más reciente es del ' + fmtDate(sin[0].fecha) + '.</p></div><button class="hb-btn" type="button" data-sin-open="1">Ver todas las cartas</button></div>' : (L ? '<div class="hb-card"><p>✅ Ella ha abierto todas las cartas disponibles.</p></div>' : '')) +
       (!L ? '<div class="hb-card"><p>No se pudo leer el estado de las cartas. ' + (E ? '' : 'Revisa tu conexión. ') + '</p><button class="hb-btn" id="ad-r" type="button">Reintentar</button></div>' : '') +
       '<div class="hb-card"><h3>⚡ Accesos rápidos</h3><div class="ad-quick"><button class="hb-btn" id="q-hoy" type="button">💌 Carta de hoy</button><button class="hb-btn" id="q-12" type="button">🎁 Sorpresa 12/12</button><button class="hb-btn" id="q-co" type="button">📬 Correos</button><button class="hb-btn" id="q-st" type="button">🩺 Estado</button><button class="hb-btn" id="q-pe" type="button">📥 Pendientes</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div></div>';
+    wireAdCards(h);
     const xh = document.createElement('div'); h.insertBefore(xh, h.firstChild); xh.innerHTML = '<p class="hb-small">Cargando mañana y respuestas…</p>';
-    adExtra().then((x) => { if (!$('ad-body') || !xh.isConnected) return; xh.innerHTML = adManana(x.man) + adRespuestas(x.resp); });
+    adExtra().then((x) => { if (!$('ad-body') || !xh.isConnected) return; xh.innerHTML = adManana(x.man) + adRespuestas(x.resp); wireAdCards(xh); });
     h.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { adTab = b.dataset.go; ssSet('hb_adtab', adTab); vAdmin(); });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
     if ($('ad-r')) $('ad-r').onclick = adRefresh;
@@ -1318,6 +1359,7 @@
       (A.resp ? adRespuestas(A.resp).replace('Respuestas de ella', 'Respuestas de ella a las cartas') : '') +
       '<div class="hb-card"><h3>🕘 Últimas lecturas</h3>' + (rec.length ? rec.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + ' · ' + esc(c.titulo || '') + '<small>' + (c.veces > 1 ? 'la abrió ' + c.veces + ' veces · ' : '') + 'última vez: ' + esc(fmtTs(c.ultima)) + '</small></button>').join('') : '<p class="hb-small">Todavía no hay lecturas registradas.</p>') + '</div>' +
       '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
+    wireAdCards(h);
     calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.bloqueada) return '🔐'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
     $('ac-imp').onclick = () => { importCartas(); }; $('ac-reg').onclick = () => { location.href = 'regalo.html'; }; $('ac-ca').onclick = () => { location.href = 'cartas.html'; };
@@ -1356,77 +1398,72 @@
   }
   function adPersonas(h) {
     const cfg = D;
-    h.innerHTML = '<div class="hb-card"><h3>📬 Correos y avisos</h3><p class="hb-small">Aquí cambias el correo de los dos y cómo llegan los avisos.</p><button class="hb-btn" id="ap-co" type="button">📬 Administrar correos (los dos)</button>' +
-      swH('ap-an', !!cfg.aniversarios_correo, '🎂 Avisar aniversarios por correo') + swH('ap-ee', cfg.correo_ella_edita !== false, '✏️ Ella puede cambiar su correo') +
-      '<label>La carta por correo va a<select class="hb-in" id="ap-ca">' + [['ella', 'Ella'], ['yo', 'Yo'], ['ambos', 'Los dos']].map((o) => '<option value="' + o[0] + '"' + ((cfg.carta_correo_a || 'ella') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
-      '<label>Estilo de los correos<select class="hb-in" id="ap-ct">' + [['oscuro', 'Oscuro'], ['claro', 'Claro'], ['auto', 'Automático']].map((o) => '<option value="' + o[0] + '"' + ((cfg.correo_tema || 'oscuro') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label><div class="err" id="ap-e2"></div></div>' +
-      (quienEs() === 'ella' ? '' : '<div class="hb-card"><h3>👩 Acceso de ella</h3><p class="hb-small">Si lo activas, ella entra al modo administrador con su propia contraseña.</p><button class="hb-btn" id="ap-el" type="button">Configurar acceso de ella</button></div>') +
-      '<div class="hb-card"><h3>✉ Prueba</h3><button class="hb-btn ghost" id="ap-pr" type="button">Enviarme la carta de hoy (a mi correo)</button></div>';
-    adNotif(h);
+    h.innerHTML = '<div class="hb-card"><h3>📬 Correos</h3><p class="hb-small">Aquí guardas el correo de los dos. Qué se avisa y a qué hora se configura en la pestaña 🔔 Avisos.</p><button class="hb-btn" id="ap-co" type="button">📬 Administrar correos (los dos)</button>' +
+      swH('ap-ee', cfg.correo_ella_edita !== false, '✏️ Ella puede cambiar su correo') + '<div class="err" id="ap-e2"></div></div>' +
+      (quienEs() === 'ella' ? '' : '<div class="hb-card"><h3>👩 Acceso de ella</h3><p class="hb-small">Si lo activas, ella entra al modo administrador con su propia contraseña. (Es más cómodo vincular su celular en Ajustes → Acceso y dispositivos.)</p><button class="hb-btn" id="ap-el" type="button">Configurar acceso de ella</button></div>');
     $('ap-co').onclick = adminCorreos; if ($('ap-el')) $('ap-el').onclick = accesoElla;
-    const cfgSet = async (data, after) => { const j = await adminPost('config_guardar', data); if (j.ok) { Object.assign(D, data); saveLocal(); window.FX && FX.ok(); if (after) after(); } else if (j.error !== 'cancel') $('ap-e2').textContent = errTxt(j); return j; };
-    $('ap-an').onclick = () => cfgSet({ aniversarios_correo: !D.aniversarios_correo }, () => adBody());
-    $('ap-ee').onclick = () => cfgSet({ correo_ella_edita: D.correo_ella_edita === false }, () => adBody());
-    $('ap-ca').onchange = () => cfgSet({ carta_correo_a: $('ap-ca').value }); $('ap-ct').onchange = () => cfgSet({ correo_tema: $('ap-ct').value });
-    $('ap-pr').onclick = async () => { const j = await adminPost('carta_correo_prueba', { rol: 'yo' }); if (j.ok) toast('✉ Prueba enviada. Revisa tu bandeja.'); else if (j.error !== 'cancel') $('ap-e2').textContent = j.error === 'sin-correos' ? 'Falta guardar tu correo (Correos).' : j.error === 'vacia' ? 'No hay carta escrita para hoy.' : errTxt(j); };
+    $('ap-ee').onclick = async () => { const v = D.correo_ella_edita === false; const j = await adminPost('config_guardar', { correo_ella_edita: v }); if (j.ok) { D.correo_ella_edita = v; saveLocal(); window.FX && FX.ok(); adBody(); } else if (j.error !== 'cancel' && !j._avisado) $('ap-e2').textContent = errTxt(j); };
   }
   const GRUPOS_L = { cartas: ['💌 Cartas', 'Editar, bloquear, ver lecturas y respuestas'], adviento: ['🎄 Adviento', 'Editar las ventanas'], sitio: ['🔒 Sitio', 'SOPORTE, sorpresa del 12/12, estado'], fotos: ['🖼️ Fotos', 'Subir, editar y borrar fotos'], contenido: ['🗂️ Contenido', 'Lugares, fechas, metas, canciones, pendientes'], correos: ['📬 Correos', 'Ver y cambiar correos y avisos'], ajustes: ['⚙️ Ajustes', 'Funciones y configuración'], respaldo: ['💾 Copia de seguridad', 'Descargar y restaurar'] };
+  /* Ajustes en 5 secciones: Acceso y dispositivos · Funciones · Apariencia · Este dispositivo · Copias */
+  const AJ_SECC = [['acceso', '🔑', 'Acceso y dispositivos'], ['funciones', '🧩', 'Funciones'], ['apariencia', '🎨', 'Apariencia'], ['dispositivo', '📱', 'Este dispositivo'], ['copias', '💾', 'Copias']];
+  let ajSec = ss('hb_ajsec') || 'acceso';
   function adAjustes(h) {
-    const f = FN(), cfg = D, p = prefs(), libre = !!cfg.admin_libre;
-    const dv = devLocal(), ellaP = cfg.ella_permisos || [], GR_ELLA = ['fotos', 'contenido', 'cartas', 'adviento', 'sitio'];
-    h.innerHTML = '<div class="hb-card"><h3>📱 Dispositivos</h3><p class="hb-small">Este dispositivo: <b>' + (dv ? (dv.rol === 'yo' ? '🙋 es tuyo (administrador, sin contraseña)' : '💖 es el de ella') : 'sin definir') + '</b>. Así el sitio sabe quién es quién y no te pide la contraseña a cada rato.</p>' +
-      '<div class="ad-quick"><button class="hb-btn' + (dv && dv.rol === 'yo' ? '' : ' ghost') + '" id="dv-yo" type="button">🙋 Este es MI dispositivo</button><button class="hb-btn' + (dv && dv.rol === 'ella' ? '' : ' ghost') + '" id="dv-ella" type="button">💖 Este es el de ella</button>' + (dv ? '<button class="hb-btn ghost" id="dv-no" type="button">Quitar vínculo aquí</button>' : '') + '</div>' +
-      '<div class="ad-quick"><button class="hb-btn ghost" id="dv-lk-ella" type="button">🔗 Vincular el celular de ella</button><button class="hb-btn ghost" id="dv-lk-yo" type="button">🔗 Vincular otro mío</button><button class="hb-btn ghost" id="dv-ls" type="button">📋 Ver vinculados</button></div><div id="dv-out"></div><p class="hb-small">Vincular pide la contraseña principal una sola vez. Si pierdes un celular, quítalo en «Ver vinculados».</p></div>' +
-      '<div class="hb-card"><h3>💖 ¿Qué puede hacer ella en su celular?</h3><p class="hb-small">Solo vale para el celular vinculado como «de ella». Lo apagado no lo puede hacer; si no enciendes nada, ve el sitio normal.</p><div class="hb-list">' + GR_ELLA.map((g) => '<button type="button" class="hb-item sw' + (ellaP.includes(g) ? ' on' : '') + '" data-e="' + g + '" role="switch" aria-checked="' + ellaP.includes(g) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
-      '<div class="hb-card ad-acc' + (libre ? ' libre' : '') + '"><h3>🔑 Acceso de administrador</h3><p class="hb-small">' + (libre ? '🔓 <b>Libre:</b> cualquier persona que abra el sitio puede entrar al modo administrador sin contraseña.' : '🔐 <b>Con contraseña:</b> solo entra quien tenga la clave (3457 u otra que hayas definido).') + '</p>' +
+    if (!AJ_SECC.some((x) => x[0] === ajSec)) ajSec = 'acceso';
+    h.innerHTML = '<div class="hb-tabs ad-tabs ad-seg" role="tablist">' + AJ_SECC.map((x) => '<button type="button" role="tab" class="hb-tab' + (ajSec === x[0] ? ' on' : '') + '" data-s="' + x[0] + '"><span aria-hidden="true">' + x[1] + '</span> ' + x[2] + '</button>').join('') + '</div><div id="aj-body"></div><div class="err" id="aj-e"></div>';
+    h.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => { ajSec = b.dataset.s; ssSet('hb_ajsec', ajSec); adAjustes(h); }));
+    const err = (j) => { if (j && j.error !== 'cancel' && !j._avisado) $('aj-e').textContent = errTxt(j) || ERR_VINC[j.error] || 'No se pudo guardar.'; };
+    ({ acceso: ajAcceso, funciones: ajFunciones, apariencia: ajApariencia, dispositivo: ajDispositivo, copias: ajCopias })[ajSec]($('aj-body'), err);
+  }
+  function ajAcceso(b, err) {
+    const cfg = D, libre = !!cfg.admin_libre, lp = cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos'];
+    b.innerHTML = '<div id="aj-dsp"></div><div class="hb-card ad-acc' + (libre ? ' libre' : '') + '"><h3>🔑 Acceso libre</h3><p class="hb-small">' + (libre ? '🔓 <b>Libre:</b> cualquier persona que abra el sitio puede entrar al modo administrador sin contraseña.' : '🔐 <b>Con contraseña:</b> solo entra quien tenga la clave, o un dispositivo vinculado.') + '</p>' +
       swH('aj-lib', libre, libre ? '🔓 Acceso libre ACTIVADO' : '🔐 Acceso libre apagado', libre ? 'Toca para volver a pedir contraseña' : 'Toca para dejar el sitio libre') + '<p class="hb-small">Cambiar esto siempre pide la contraseña principal.</p>' +
-      '<h4 style="margin:.9rem 0 .2rem">¿Qué puede hacer quien entre sin contraseña?</h4><p class="hb-small">Las funciones apagadas piden la contraseña aunque el acceso esté libre.</p><div class="hb-list">' + Object.keys(GRUPOS_L).map((g) => '<button type="button" class="hb-item sw' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos']).includes(g) ? ' on' : '') + '" data-g="' + g + '" role="switch" aria-checked="' + ((cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos']).includes(g)) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>' +
-      '<div class="hb-card"><h3>⏳ Línea de tiempo</h3>' + swH('aj-lin', cfg.linea_aniv !== false, '🎂 Mostrar aniversarios mensuales', cfg.linea_aniv !== false ? 'Se ven todos los meses' : 'Solo los aniversarios anuales') + '</div>' +
-      '<div class="hb-card"><h3>🧩 Funciones</h3><div class="hb-list">' + Object.keys(FN_TXT).map((k) => '<button type="button" class="hb-item sw' + (f[k] ? ' on' : '') + '" data-k="' + k + '" role="switch" aria-checked="' + (f[k] ? 'true' : 'false') + '">' + FN_TXT[k][0] + '<small>' + FN_TXT[k][1] + '</small></button>').join('') + '</div></div>' +
-      '<div class="hb-card"><h3>🎨 Tema</h3><label>Tema del sitio<select class="hb-in" id="aj-te">' + TEMAS.map((t) => '<option value="' + t[0] + '"' + ((cfg.tema || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label></div>' +
-      '<div class="hb-card"><h3>📱 Este dispositivo</h3>' + swH('ad-pa', p.anim, 'Animaciones') + swH('ad-pv', p.vib, 'Vibración al tocar', navigator.vibrate ? (p.vib ? 'SÍ' : 'NO') : 'no disponible en este teléfono') + swH('ad-ps', p.sonido !== false, 'Sonidos', p.sonido !== false ? 'SÍ' : 'NO') + '<div class="row"><button class="hb-btn ghost" id="ad-pt" type="button">🔔 Probar sonido y vibración</button><button class="hb-btn ghost" id="ad-ap" type="button">🎨 Más apariencia</button></div></div><div class="err" id="aj-e"></div>';
-    const err = (j) => { if (j && j.error !== 'cancel') $('aj-e').textContent = errTxt(j); };
+      '<h4 style="margin:.9rem 0 .2rem">¿Qué puede hacer quien entre sin contraseña?</h4><p class="hb-small">Solo aplica si el acceso libre está activado. Las funciones apagadas piden la contraseña.</p><div class="hb-list">' +
+      Object.keys(GRUPOS_L).map((g) => '<button type="button" class="hb-item sw' + (lp.includes(g) ? ' on' : '') + '" data-g="' + g + '" role="switch" aria-checked="' + lp.includes(g) + '">' + GRUPOS_L[g][0] + '<small>' + GRUPOS_L[g][1] + '</small></button>').join('') + '</div></div>';
+    dispositivos($('aj-dsp'), err);
     $('aj-lib').onclick = async () => {
       const nuevo = !libre;
       if (nuevo && !confirm('Con el acceso libre, CUALQUIERA que abra el sitio podrá entrar como administrador (bloquear el sitio, editar cartas, ver correos…). ¿Activarlo?')) return;
       const j = await adminPost('acceso_set', { libre: nuevo }, true);
       if (j.ok) { D.admin_libre = nuevo; saveLocal(); window.FX && FX.ok(); toast(nuevo ? '🔓 Acceso libre activado' : '🔐 Ahora se pide contraseña'); adBody(); } else err(j);
     };
-    h.querySelectorAll('.sw[data-e]').forEach((b) => b.addEventListener('click', async () => {
-      const g = b.dataset.e, nx = ellaP.includes(g) ? ellaP.filter((x) => x !== g) : ellaP.concat([g]);
-      const j = await adminPost('acceso_set', { ella_permisos: nx }); if (j.ok) { D.ella_permisos = j.ella_permisos || nx; saveLocal(); adBody(); } else err(j);
-    }));
-    const fijar = async (rol) => {
-      const j = await adminPost('disp_vincular', { rol, nombre: nombreDisp() }); if (!j.ok) return err(j);
-      const c = await devCanjear(j.codigo); if (!c.ok) { $('aj-e').textContent = ERR_VINC[c.error] || 'No se pudo vincular.'; return; }
-      window.FX && FX.ok(); toast(rol === 'ella' ? '💖 Este dispositivo quedó como el de ella' : '🙋 Este dispositivo quedó como tuyo: ya no pide contraseña'); await load().catch(() => {}); devAplicar(); buildNav(); adBody();
-    };
-    $('dv-yo').onclick = () => fijar('yo'); $('dv-ella').onclick = () => fijar('ella');
-    if ($('dv-no')) $('dv-no').onclick = () => { if (!confirm('Este dispositivo dejará de ser reconocido y volverá a pedir la contraseña. ¿Seguir?')) return; devGuardar(null); adminOff(); toast('Vínculo quitado en este dispositivo'); adBody(); };
-    const otro = async (rol) => {
-      const j = await adminPost('disp_vincular', { rol, nombre: '' }); if (!j.ok) return err(j);
-      const url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'index.html?vincular=' + j.codigo;
-      $('dv-out').innerHTML = '<div class="hb-item" style="cursor:default"><b>Código: ' + j.codigo + '</b><small>Vale 15 minutos y una sola vez. Ábrelo en el ' + (rol === 'ella' ? 'celular de ella' : 'otro dispositivo tuyo') + ':</small><small style="word-break:break-all">' + esc(url) + '</small></div><div class="ad-quick"><button class="hb-btn" id="dv-cp" type="button">📋 Copiar enlace</button>' + (navigator.share ? '<button class="hb-btn ghost" id="dv-sh" type="button">📤 Compartir</button>' : '') + '</div>';
-      $('dv-cp').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Enlace copiado ✓'); } catch (e) { toast('Copia el enlace a mano'); } };
-      if ($('dv-sh')) $('dv-sh').onclick = () => navigator.share({ title: 'Nuestro Rincón', text: 'Abre este enlace para vincular tu celular 💖', url }).catch(() => {});
-    };
-    $('dv-lk-ella').onclick = () => otro('ella'); $('dv-lk-yo').onclick = () => otro('yo');
-    $('dv-ls').onclick = async () => {
-      const j = await adminPost('disp_listar', {}); if (!j.ok) return err(j);
-      const fm = (t) => t ? new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '—';
-      $('dv-out').innerHTML = (j.dispositivos.length ? '<div class="hb-list">' + j.dispositivos.map((d) => '<div class="hb-item" style="cursor:default">' + (d.rol === 'ella' ? '💖 Ella' : '🙋 Tú') + ' · ' + esc(d.nombre || 'Dispositivo') + '<small>Vinculado ' + fm(d.creado) + ' · último uso ' + fm(d.ultimo) + '</small><button class="hb-btn ghost" data-r="' + d.id + '" type="button">Quitar</button></div>').join('') + '</div>' : '<p class="hb-small">No hay dispositivos vinculados.</p>');
-      $('dv-out').querySelectorAll('[data-r]').forEach((b) => b.onclick = async () => { if (!confirm('¿Quitar este dispositivo?')) return; const r = await adminPost('disp_revocar', { id: b.dataset.r }); if (r.ok) { toast('Dispositivo quitado'); $('dv-ls').click(); } else err(r); });
-    };
-    h.querySelectorAll('.sw[data-g]').forEach((b) => b.addEventListener('click', async () => {
-      const cur1 = cfg.libre_permisos || ['cartas', 'adviento', 'sitio', 'contenido', 'fotos'], g = b.dataset.g, nx = cur1.includes(g) ? cur1.filter((x) => x !== g) : cur1.concat([g]);
+    b.querySelectorAll('.sw[data-g]').forEach((x) => x.addEventListener('click', async () => {
+      const g = x.dataset.g, nx = lp.includes(g) ? lp.filter((y) => y !== g) : lp.concat([g]);
       const j = await adminPost('acceso_set', { permisos: nx }); if (j.ok) { D.libre_permisos = j.libre_permisos || nx; saveLocal(); adBody(); } else err(j);
     }));
-    $('aj-lin').onclick = async () => { const v = cfg.linea_aniv === false; const j = await adminPost('config_guardar', { linea_aniv: v }); if (j.ok) { D.linea_aniv = v; saveLocal(); toast(v ? 'Aniversarios mensuales visibles' : 'Aniversarios mensuales ocultos'); adBody(); } else err(j); };
-    h.querySelectorAll('.sw[data-k]').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.k, on = !FN()[k], j = await adminPost('config_guardar', { fn: { [k]: on } }); if (j.ok) { D.fn = Object.assign({}, D.fn || {}, { [k]: on }); saveLocal(); buildNav(); buildTabbar(); applyLook(); adBody(); } else err(j); }));
+  }
+  function ajFunciones(b, err) {
+    const f = FN(), cfg = D;
+    b.innerHTML = '<div class="hb-card"><h3>⏳ Línea de tiempo</h3>' + swH('aj-lin', cfg.linea_aniv !== false, '🎂 Mostrar aniversarios mensuales', cfg.linea_aniv !== false ? 'Se ven todos los meses' : 'Solo los aniversarios anuales') + '</div>' +
+      '<div class="hb-card"><h3>🧩 Funciones</h3><p class="hb-small">Enciende o apaga partes del sitio. Los avisos por correo y por la app se eligen en 🔔 Avisos.</p><div class="hb-list">' + Object.keys(FN_TXT).filter((k) => k !== 'correo_carta').map((k) => '<button type="button" class="hb-item sw' + (f[k] ? ' on' : '') + '" data-k="' + k + '" role="switch" aria-checked="' + (f[k] ? 'true' : 'false') + '">' + FN_TXT[k][0] + '<small>' + FN_TXT[k][1] + '</small></button>').join('') + '</div></div>';
+    $('aj-lin').onclick = async () => { const v = cfg.linea_aniv === false; const j = await adminPost('config_guardar', { linea_aniv: v }); if (j.ok) { D.linea_aniv = v; saveLocal(); toast(v ? 'Aniversarios mensuales visibles' : 'Solo aniversarios anuales'); adBody(); } else err(j); };
+    b.querySelectorAll('.sw[data-k]').forEach((x) => x.addEventListener('click', async () => { const k = x.dataset.k, on = !FN()[k], j = await adminPost('config_guardar', { fn: { [k]: on } }); if (j.ok) { D.fn = Object.assign({}, D.fn || {}, { [k]: on }); saveLocal(); buildNav(); buildTabbar(); applyLook(); adBody(); } else err(j); }));
+  }
+  function ajApariencia(b, err) {
+    const cfg = D;
+    b.innerHTML = '<div class="hb-card"><h3>🎨 Tema del sitio</h3><p class="hb-small">Es el tema que ven todos por defecto.</p><label>Tema del sitio<select class="hb-in" id="aj-te">' + TEMAS.map((t) => '<option value="' + t[0] + '"' + ((cfg.tema || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label><p class="hb-small">Tu apariencia personal (letra, sonidos, vibración) está en la sección <b>Este dispositivo</b>.</p><button class="hb-btn ghost" id="aj-go" type="button">📱 Ir a Este dispositivo</button></div>';
     $('aj-te').onchange = async () => { const v = $('aj-te').value, j = await adminPost('config_guardar', { tema: v }); if (j.ok) { D.tema = v; saveLocal(); applyLook(); toast('Guardado'); } else err(j); };
-    [['ad-pa', 'anim'], ['ad-pv', 'vib'], ['ad-ps', 'sonido']].forEach((x) => { $(x[0]).onclick = () => { const cur0 = x[1] === 'sonido' ? prefs().sonido !== false : prefs()[x[1]]; setPref(x[1], !cur0); adBody(); }; });
-    adBackup(h);
-    $('ad-pt').onclick = () => { if (window.FX) { FX.ok(); } else buzz([20, 40, 20]); }; $('ad-ap').onclick = aparienciaPanel;
+    $('aj-go').onclick = () => { ajSec = 'dispositivo'; ssSet('hb_ajsec', ajSec); adBody(); };
+  }
+  function ajDispositivo(b) {
+    b.innerHTML = '<div class="hb-card"><h3>📱 Este dispositivo</h3><p class="hb-small">Se guarda solo aquí. Es lo mismo que ven ella y los demás en ☰ → Apariencia.</p><div id="aj-pf">' + prefsHtml() + '</div>' +
+      '<div class="ad-quick"><button class="hb-btn ghost" id="ad-pt" type="button">🔔 Probar sonido y vibración</button><button class="hb-btn ghost" id="aj-av" type="button">🔔 Avisos en este celular</button><button class="hb-btn ghost" id="aj-in" type="button">📲 Instalar la app</button></div></div>';
+    prefsBind($('aj-pf'), () => ajDispositivo(b));
+    $('ad-pt').onclick = () => { if (window.FX) { FX.ok(); } else buzz([20, 40, 20]); }; $('aj-av').onclick = avisosPanel; $('aj-in').onclick = instalarApp;
+  }
+  async function ajCopias(b, err) {
+    b.innerHTML = '<div class="hb-card" id="aj-ca"><h3>📧 Copia automática</h3><p class="hb-small">Cargando…</p></div>';
+    adBackup(b);
+    const N = await adminPost('notif_leer', {}); const card = $('aj-ca'); if (!card) return;
+    if (!N.ok) { card.innerHTML = '<h3>📧 Copia automática</h3><p class="hb-small">' + esc(N.error === 'cancel' ? '' : errTxt(N)) + '</p>'; return; }
+    const dr = () => {
+      card.innerHTML = '<h3>📧 Copia automática</h3><p class="hb-small">Cada domingo por la mañana te envío por correo un archivo con todo lo que hay en la hoja. Última copia: <b>' + (N.respaldo_ultimo ? esc(fmtTs(N.respaldo_ultimo)) : 'ninguna todavía') + '</b>.</p>' +
+        swH('bk-au', N.respaldo_auto, '📅 Copia semanal por correo', N.respaldo_auto ? 'SÍ: cada domingo' : 'NO') + '<div class="ad-quick"><button class="hb-btn" id="bk-now" type="button">💾 Enviarme una copia ahora</button></div><div class="err" id="bk-e3"></div>';
+      $('bk-au').onclick = async () => { const j = await adminPost('notif_guardar', { respaldo_auto: !N.respaldo_auto }); if (j.ok) { Object.assign(N, j); window.FX && FX.ok(); dr(); } else err(j); };
+      $('bk-now').onclick = async () => { const j = await adminPost('backup_enviar', {}); if (j.ok) { N.respaldo_ultimo = j.ultimo || N.respaldo_ultimo; toast('💾 Copia enviada a tu correo (' + j.kb + ' KB)'); dr(); } else if (j.error !== 'cancel' && !j._avisado) $('bk-e3').textContent = j.error === 'sin-correos' ? 'Falta guardar tu correo (Personas → Administrar correos).' : (j.detalle || errTxt(j)); };
+    };
+    dr();
   }
 
   /* ================= v15.1 · CALENDARIO DE ADVIENTO (adviento.html) ================= */
@@ -1533,10 +1570,116 @@
       (m.adviento ? '<div class="hb-item" style="cursor:default">🎄 Adviento ' + m.adviento.dia + ': ' + esc(m.adviento.titulo || 'sin título') + '<small>' + (!m.adviento.llena ? 'VACÍA' : m.adviento.bloqueado ? 'bloqueada' : 'lista') + '</small></div>' : '') + '</div>' +
       (m.vacias_semana && m.vacias_semana.length ? '<p class="hb-small">Cartas vacías en los próximos 7 días: ' + m.vacias_semana.map(fmtDate).join(', ') + '</p>' : '') + '</div>';
   }
+  const normTxt = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function addDaysISO(s, n) {
+    const p = String(s || todayStr()).split('-').map(Number);
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+    return ymd(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  }
+  function wireAdCards(scope) {
+    if (!scope) return;
+    const rb = scope.querySelector('[data-rsp-open]');
+    if (rb) rb.onclick = () => abrirRespuestas();
+    const sb = scope.querySelector('[data-sin-open]');
+    if (sb) sb.onclick = () => abrirCartasSinAbrir();
+  }
   function adRespuestas(r) {
     if (!r) return '';
     r = Object.assign({ respuestas: [], total: 0 }, r);
-    return '<div class="hb-card"><h3>💬 Respuestas de ella</h3>' + (r.respuestas.length ? r.respuestas.slice(0, 8).map((x) => '<div class="hb-item" style="cursor:default">' + esc((x.emoji || '') + ' ' + (x.texto || '')) + '<small>' + (x.tipo === 'carta' ? 'carta del ' + fmtDate(x.ref) : 'adviento, ventana ' + esc(x.ref)) + ' · ' + esc(fmtTs(x.creada)) + '</small></div>').join('') + (r.total > 8 ? '<p class="hb-small">Hay ' + r.total + ' en total (hoja RESPUESTAS).</p>' : '') : '<p class="hb-small">Aún no te ha respondido. Cuando lo haga, aparece aquí y te llega por correo.</p>') + '</div>';
+    const total = Number(r.total) || r.respuestas.length;
+    const ultima = (r.respuestas.slice().sort((a, b) => String(b.creada || '').localeCompare(String(a.creada || '')))[0] || {}).creada;
+    return '<div class="hb-card"><h3>💬 Respuestas de ella</h3>' +
+      '<div class="ad-summary"><span class="ad-sum-num">' + total + '</span><p class="hb-small">' + (total ? (total === 1 ? 'respuesta guardada' : 'respuestas guardadas') + (ultima ? ' · la última: ' + esc(fmtTs(ultima)) : '') : 'Aún no te ha respondido. Cuando lo haga, aparece aquí y te llega por correo.') + '</p></div>' +
+      '<button class="hb-btn" type="button" data-rsp-open="1">Ver respuestas</button></div>';
+  }
+  function origenResp(x) {
+    if (x.tipo === 'carta') return '💌 Carta del ' + fmtDate(x.ref);
+    if (x.tipo === 'adviento') return '🎄 Adviento · ventana ' + esc(String(x.ref || ''));
+    return '💬 Respuesta';
+  }
+  function abrirRespuestas() {
+    const r = (adData && adData.resp) || { respuestas: [], total: 0 };
+    const all = (r.respuestas || []).slice().sort((a, b) => String(b.creada || '').localeCompare(String(a.creada || '')));
+    const total = Number(r.total) || all.length;
+    let tipo = 'todas', quick = 'todo';
+    modal('<h3>💬 Respuestas de ella</h3><p class="hb-small">Busca por texto o emoji y filtra por fechas. Se muestran de la más reciente a la más antigua.</p>' +
+      '<div class="hb-filters"><label>Buscar<input class="hb-in" id="rp-q" type="search" placeholder="Texto o emoji" autocomplete="off"></label><label>Desde<input class="hb-in" id="rp-from" type="date"></label><label>Hasta<input class="hb-in" id="rp-to" type="date"></label></div>' +
+      '<div class="ad-chips" id="rp-quick"><button class="ad-chip2 on" type="button" data-q="todo">Todo</button><button class="ad-chip2" type="button" data-q="hoy">Hoy</button><button class="ad-chip2" type="button" data-q="7">Últimos 7 días</button><button class="ad-chip2" type="button" data-q="mes">Este mes</button></div>' +
+      '<div class="ad-chips" id="rp-tipo"><button class="ad-chip2 on" type="button" data-t="todas">Todas</button><button class="ad-chip2" type="button" data-t="carta">💌 Cartas</button><button class="ad-chip2" type="button" data-t="adviento">🎄 Adviento</button></div>' +
+      '<p class="ad-count" id="rp-count"></p><div class="ad-res-list" id="rp-list"></div>' +
+      '<div class="row"><button class="hb-btn ghost" id="rp-clear" type="button">Limpiar filtros</button><button class="hb-btn" id="rp-x" type="button">Cerrar</button></div>', 'wide');
+    const q = $('rp-q'), from = $('rp-from'), to = $('rp-to'), list = $('rp-list'), count = $('rp-count');
+    const paint = () => {
+      const nq = normTxt(q.value.trim()), f = from.value, t = to.value;
+      const out = all.filter((x) => {
+        if (tipo !== 'todas' && x.tipo !== tipo) return false;
+        const d = String(x.creada || '').slice(0, 10);
+        if (f && (!d || d < f)) return false;
+        if (t && (!d || d > t)) return false;
+        if (nq && !normTxt((x.emoji || '') + ' ' + (x.texto || '') + ' ' + origenResp(x)).includes(nq)) return false;
+        return true;
+      });
+      count.textContent = 'Mostrando ' + out.length + ' de ' + all.length + (total > all.length ? ' · hay ' + total + ' en total (se cargan las últimas ' + all.length + ')' : '');
+      list.innerHTML = out.length ? out.map((x) => '<div class="hb-item"><b>' + esc((x.emoji || '') + ' ' + (x.texto || '')) + '</b><small>' + origenResp(x) + ' · ' + esc(fmtTs(x.creada)) + '</small></div>').join('') : '<div class="ad-empty">No hay respuestas con esos filtros.</div>';
+    };
+    const applyQuick = (k) => {
+      quick = k;
+      const hoy = todayStr();
+      if (k === 'todo') { from.value = ''; to.value = ''; }
+      else if (k === 'hoy') { from.value = hoy; to.value = hoy; }
+      else if (k === '7') { from.value = addDaysISO(hoy, -6); to.value = hoy; }
+      else if (k === 'mes') { from.value = hoy.slice(0, 8) + '01'; to.value = hoy; }
+      document.querySelectorAll('#rp-quick .ad-chip2').forEach((b) => b.classList.toggle('on', b.dataset.q === k));
+      paint();
+    };
+    q.oninput = paint;
+    from.onchange = to.onchange = () => { quick = ''; document.querySelectorAll('#rp-quick .ad-chip2').forEach((b) => b.classList.remove('on')); paint(); };
+    $('rp-quick').onclick = (e) => { const b = e.target.closest('[data-q]'); if (b) applyQuick(b.dataset.q); };
+    $('rp-tipo').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; tipo = b.dataset.t; document.querySelectorAll('#rp-tipo .ad-chip2').forEach((x) => x.classList.toggle('on', x === b)); paint(); };
+    $('rp-clear').onclick = () => { q.value = ''; tipo = 'todas'; document.querySelectorAll('#rp-tipo .ad-chip2').forEach((x) => x.classList.toggle('on', x.dataset.t === 'todas')); applyQuick('todo'); };
+    $('rp-x').onclick = closeModal;
+    paint();
+  }
+  function abrirCartasSinAbrir() {
+    const L = adData && adData.lec;
+    if (!L) { toast('No se pudo leer el calendario de cartas. Reintenta.'); return; }
+    const all = L.cartas.filter((c) => !c.futura && c.escrita && !c.bloqueada && !c.leida).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+    let quick = 'todo';
+    modal('<h3>👀 Cartas sin abrir</h3><p class="hb-small">Todas las cartas disponibles que ella todavía no ha abierto. Toca una para verla.</p>' +
+      '<div class="hb-filters"><label>Buscar<input class="hb-in" id="cs-q" type="search" placeholder="Título o fecha" autocomplete="off"></label><label>Desde<input class="hb-in" id="cs-from" type="date"></label><label>Hasta<input class="hb-in" id="cs-to" type="date"></label></div>' +
+      '<div class="ad-chips" id="cs-quick"><button class="ad-chip2 on" type="button" data-q="todo">Todo</button><button class="ad-chip2" type="button" data-q="hoy">Hoy</button><button class="ad-chip2" type="button" data-q="7">Últimos 7 días</button><button class="ad-chip2" type="button" data-q="mes">Este mes</button></div>' +
+      '<p class="ad-count" id="cs-count"></p><div class="ad-res-list" id="cs-list"></div>' +
+      '<div class="row"><button class="hb-btn ghost" id="cs-clear" type="button">Limpiar filtros</button><button class="hb-btn" id="cs-x" type="button">Cerrar</button></div>', 'wide');
+    const q = $('cs-q'), from = $('cs-from'), to = $('cs-to'), list = $('cs-list'), count = $('cs-count');
+    const paint = () => {
+      const nq = normTxt(q.value.trim()), f = from.value, t = to.value;
+      const out = all.filter((c) => {
+        const d = String(c.fecha || '');
+        if (f && d < f) return false;
+        if (t && d > t) return false;
+        if (nq && !normTxt((c.titulo || '') + ' ' + fmtDate(d) + ' ' + d).includes(nq)) return false;
+        return true;
+      });
+      count.textContent = 'Mostrando ' + out.length + ' de ' + all.length + (all.length === 1 ? ' carta sin abrir' : ' cartas sin abrir');
+      list.innerHTML = out.length ? out.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo || 'Sin título') + '</small></button>').join('') : '<div class="ad-empty">No hay cartas sin abrir con esos filtros.</div>';
+      list.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
+    };
+    const applyQuick = (k) => {
+      quick = k;
+      const hoy = todayStr();
+      if (k === 'todo') { from.value = ''; to.value = ''; }
+      else if (k === 'hoy') { from.value = hoy; to.value = hoy; }
+      else if (k === '7') { from.value = addDaysISO(hoy, -6); to.value = hoy; }
+      else if (k === 'mes') { from.value = hoy.slice(0, 8) + '01'; to.value = hoy; }
+      document.querySelectorAll('#cs-quick .ad-chip2').forEach((b) => b.classList.toggle('on', b.dataset.q === k));
+      paint();
+    };
+    q.oninput = paint;
+    from.onchange = to.onchange = () => { quick = ''; document.querySelectorAll('#cs-quick .ad-chip2').forEach((b) => b.classList.remove('on')); paint(); };
+    $('cs-quick').onclick = (e) => { const b = e.target.closest('[data-q]'); if (b) applyQuick(b.dataset.q); };
+    $('cs-clear').onclick = () => { q.value = ''; applyQuick('todo'); };
+    $('cs-x').onclick = closeModal;
+    paint();
   }
   function adBackup(h) {
     const c = document.createElement('div'); c.className = 'hb-card';
@@ -1589,139 +1732,78 @@
     $('in-x').onclick = closeModal;
   }
   const LINK_ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy', LINK_IOS = 'https://apps.apple.com/app/ntfy/id1625396347';
-  /* ---------------- v16 · Avisos push en la app instalada (Firebase) ---------------- */
-  const FB_URL = 'https://www.gstatic.com/firebasejs/10.12.2/';
-  let fbP = null;
-  const cargaScript = (src) => new Promise((ok, mal) => { const s2 = document.createElement('script'); s2.src = src; s2.async = true; s2.onload = ok; s2.onerror = () => mal(new Error('carga')); document.head.appendChild(s2); });
-  const cargarFirebase = () => fbP || (fbP = cargaScript(FB_URL + 'firebase-app-compat.js').then(() => cargaScript(FB_URL + 'firebase-messaging-compat.js')).catch((e) => { fbP = null; throw e; }));
-  const pushSoporte = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  const pushLocal = () => { try { return JSON.parse(localStorage.getItem('hb_push') || 'null'); } catch (e) { return null; } };
-  const pushGuardaLocal = (v) => { try { v ? localStorage.setItem('hb_push', JSON.stringify(v)) : localStorage.removeItem('hb_push'); } catch (e) {} };
-  async function pushActivar(rol) {
-    const P = D.push; if (!P) return { ok: false, motivo: 'config' };
-    if (!pushSoporte()) return { ok: false, motivo: 'soporte' };
-    const perm = await Notification.requestPermission(); if (perm !== 'granted') return { ok: false, motivo: 'permiso' };
-    try {
-      await cargarFirebase();
-      if (!firebase.apps.length) firebase.initializeApp(P.web);
-      const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('sw.js'));
-      await navigator.serviceWorker.ready;
-      const token = await firebase.messaging().getToken({ vapidKey: P.vapid, serviceWorkerRegistration: reg });
-      if (!token) return { ok: false, motivo: 'token' };
-      const j = await api('POST', null, { action: 'push_registrar', token, rol: rol === 'yo' ? 'yo' : 'ella', agente: (navigator.userAgent.match(/(Android|iPhone|iPad|Windows|Mac OS X|Linux)/) || ['Dispositivo'])[0] }, { busy: 'Activando avisos…' });
-      if (!j || j.ok !== true) return { ok: false, motivo: j && j.error === 'no_configurado' ? 'config' : 'servidor' };
-      pushGuardaLocal({ token, rol: j.rol || rol }); window.FX && FX.ok(); return { ok: true };
-    } catch (e) { return { ok: false, motivo: 'error', detalle: String((e && e.message) || e).slice(0, 120) }; }
-  }
-  async function pushDesactivar() {
-    const l = pushLocal();
-    try { if (window.firebase && firebase.apps.length) await firebase.messaging().deleteToken(); } catch (e) {}
-    if (l && l.token) await api('POST', null, { action: 'push_quitar', token: l.token }, { busy: false }).catch(() => null);
-    pushGuardaLocal(null);
-  }
-  const PUSH_MOTIVO = { config: 'Los avisos todavía no están configurados.', soporte: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'En iPhone los avisos solo funcionan con la app instalada en la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio) y con iOS 16.4 o superior. Ábrela desde ese ícono y vuelve a intentar.' : 'Este navegador no permite avisos. Prueba con Chrome, o instala la app.', permiso: 'Los avisos están bloqueados. Actívalos en los ajustes del navegador (candado junto a la dirección → Notificaciones → Permitir) y vuelve a intentar.', token: 'No se pudo obtener el permiso de Firebase. Intenta de nuevo.', servidor: 'El servidor no pudo guardar este celular. Intenta de nuevo en un momento.', error: 'No se pudo activar' };
-  function pushPanel() {
-    const l = pushLocal(), on = !!(l && l.token) && ('Notification' in window ? Notification.permission !== 'denied' : false), rolSel = (l && l.rol) || (devLocal() && devLocal().rol) || 'ella';
-    modal('<h3>🔔 Avisos en este celular</h3><p class="hb-small">Te aviso cuando haya carta nueva, ventana de adviento o fecha especial, aunque tengas el celular bloqueado, directo a esta app. Sin instalar nada más. 💖</p>' +
-      '<p class="hb-small"><b>' + (on ? '✅ Los avisos están activados en este celular (' + (l.rol === 'yo' ? 'tuyo' : 'de ella') + ').' : 'Todavía no están activados en este celular.') + '</b></p>' +
-      (on ? '' : '<p class="hb-small">¿De quién es este celular?</p><div class="ad-quick"><button type="button" class="hb-btn' + (rolSel === 'ella' ? '' : ' ghost') + '" id="pp-r1">💖 De ella</button><button type="button" class="hb-btn' + (rolSel === 'yo' ? '' : ' ghost') + '" id="pp-r2">🙋 Mío</button></div>') +
-      (esApp() || !/iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : '<p class="hb-small">⚠️ En iPhone primero instala la app en la pantalla de inicio y ábrela desde ahí.</p>') +
-      '<div class="ad-quick">' + (on ? '<button class="hb-btn ghost" id="pp-off" type="button">🔕 Desactivar aquí</button>' : '<button class="hb-btn" id="pp-on" type="button">🔔 Activar avisos</button>') + '<button class="hb-btn ghost" id="pp-in" type="button">📲 Instalar la app</button></div><div class="err" id="pp-e"></div>' +
-      (D.notif_ella ? '<p class="hb-small"><a href="#" id="pp-nt">Prefiero usar la app ntfy</a></p>' : '') + '<div class="row"><button class="hb-btn" id="pp-x" type="button">Cerrar</button></div>');
-    let rol = rolSel; const sel = (r) => { rol = r; if ($('pp-r1')) { $('pp-r1').classList.toggle('ghost', r !== 'ella'); $('pp-r2').classList.toggle('ghost', r !== 'yo'); } };
-    if ($('pp-r1')) { $('pp-r1').onclick = () => sel('ella'); $('pp-r2').onclick = () => sel('yo'); }
-    $('pp-x').onclick = closeModal; $('pp-in').onclick = () => { closeModal(); instalarApp(); };
-    if ($('pp-nt')) $('pp-nt').onclick = (e) => { e.preventDefault(); closeModal(); avisosNtfy(); };
-    if ($('pp-on')) $('pp-on').onclick = async () => { $('pp-e').textContent = ''; const r = await pushActivar(rol); if (r.ok) { toast('¡Listo! Avisos activados 💖'); pushPanel(); } else $('pp-e').textContent = (PUSH_MOTIVO[r.motivo] || 'No se pudo activar') + (r.detalle ? ' (' + r.detalle + ')' : ''); };
-    if ($('pp-off')) $('pp-off').onclick = async () => { await pushDesactivar(); toast('Avisos desactivados en este celular'); pushPanel(); };
-  }
-  function avisosPanel() { if (D.push) return pushPanel(); avisosNtfy(); }
-  function avisosNtfy() {
-    const n = D.notif_ella;
-    if (!n) { modal('<h3>🔔 Notificaciones</h3><p class="hb-small">Todavía no están activadas. Cuando se activen, aquí te explico cómo recibirlas en tu celular. 💖</p><div class="row"><button class="hb-btn" id="nv-x" type="button">Cerrar</button></div>'); $('nv-x').onclick = closeModal; return; }
-    const host = String(n.servidor || 'https://ntfy.sh').replace(/^https:\/\//, '');
-    modal('<h3>🔔 Recibir avisos en tu celular</h3><p class="hb-small">Te avisaré cuando haya carta nueva, ventana de adviento o fecha especial, aunque el celular esté bloqueado. Son 3 pasos:</p>' +
-      '<p><b>1.</b> Instala la app gratis <b>ntfy</b>:</p><div class="ad-quick"><a class="hb-btn" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="' + LINK_ANDROID + '">🤖 Android</a><a class="hb-btn" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="' + LINK_IOS + '">🍎 iPhone</a></div>' +
-      '<p><b>2.</b> Ábrela, toca <b>＋</b> y escribe este nombre de tema:</p><div class="hb-item" style="cursor:default"><code id="nv-t" style="font-size:1rem;user-select:all">' + esc(n.tema) + '</code></div><div class="ad-quick"><button class="hb-btn ghost" id="nv-c" type="button">📋 Copiar nombre</button><a class="hb-btn ghost" style="text-decoration:none;text-align:center" href="ntfy://' + esc(host) + '/' + esc(n.tema) + '">Abrir en ntfy</a></div>' +
-      '<p><b>3.</b> ¡Listo! Acepta los permisos de notificación.</p><p class="hb-small">Si prefieres no usar app, abre <b>https://' + esc(host) + '/' + esc(n.tema) + '</b> en el navegador y activa las notificaciones.</p>' +
-      '<div class="ad-quick"><button class="hb-btn ghost" id="nv-i" type="button">📲 Instalar Nuestro Rincón como app</button></div><div class="row"><button class="hb-btn" id="nv-x" type="button">Cerrar</button></div>');
-    $('nv-x').onclick = closeModal; $('nv-i').onclick = () => { closeModal(); instalarApp(); };
-    $('nv-c').onclick = () => { try { navigator.clipboard.writeText(n.tema).then(() => toast('Copiado')); } catch (e) { const r = document.createRange(); r.selectNodeContents($('nv-t')); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); toast('Seleccionado: cópialo'); } };
-  }
-  /* --- Panel admin: avisos push con Firebase --- */
-  function adPush(card, N, alCambiar) {
-    const dr2 = () => {
-      const P = N.push || { dispositivos: { yo: 0, ella: 0 } }, ok = (b) => b ? '✅' : '⬜';
-      card.innerHTML = '<h3>🔥 Avisos en la app (Firebase)</h3><p class="hb-small">Llegan directo a la app instalada, a la hora elegida, sin otra app. Gratis. Estado: <b>' + (P.listo ? 'listo ✅' : 'falta configurar') + '</b>.</p>' +
-        '<div class="hb-item" style="cursor:default">' + ok(P.web) + ' Configuración web · ' + ok(P.vapid) + ' Clave Web Push · ' + ok(P.sa) + ' Cuenta de servicio<small>' + (P.proyecto ? 'Proyecto: ' + esc(P.proyecto) : 'Sin proyecto todavía') + ' · Celulares activados: ella ' + (P.dispositivos.ella || 0) + ', tú ' + (P.dispositivos.yo || 0) + '</small></div>' +
-        '<details' + (P.listo ? '' : ' open') + '><summary class="hb-small" style="cursor:pointer;margin:.5rem 0"><b>⚙️ Configurar Firebase</b> (pide la contraseña principal)</summary>' +
-        '<p class="hb-small">1) Firebase → Configuración del proyecto → <b>Tus apps</b> → app web → copia el bloque <code>firebaseConfig</code> y pégalo aquí.</p><label>Configuración web<textarea class="hb-in" id="fb-w" rows="4" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, projectId: &quot;…&quot;, … }"></textarea></label>' +
-        '<p class="hb-small">2) Cloud Messaging → <b>Certificados push web</b> → «Generar par de claves» y pega la clave pública.</p><label>Clave Web Push (VAPID)<input class="hb-in" id="fb-v" autocomplete="off" placeholder="B…"></label>' +
-        '<p class="hb-small">3) Cuentas de servicio → «Generar nueva clave privada» y pega TODO el contenido del archivo .json. Se guarda solo en Apps Script, nunca en la hoja.</p><label>Cuenta de servicio (JSON)<textarea class="hb-in" id="fb-s" rows="4" autocomplete="off" placeholder="{ &quot;type&quot;: &quot;service_account&quot;, … }"></textarea></label>' +
-        '<div class="ad-quick"><button class="hb-btn" id="fb-g" type="button">Guardar configuración</button>' + (P.web || P.sa ? '<button class="hb-btn ghost" id="fb-b" type="button">Borrar configuración</button>' : '') + '</div></details>' +
-        '<label>Canal de los avisos<select class="hb-in" id="fb-c">' + [['push', 'Solo la app (Firebase)'], ['ntfy', 'Solo ntfy'], ['ambos', 'Los dos']].map((o) => '<option value="' + o[0] + '"' + (P.canal === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' +
-        '<div class="ad-quick"><button class="hb-btn" id="fb-me" type="button">🔔 Activar en ESTE celular</button><button class="hb-btn ghost" id="fb-pe" type="button">Probar en el de ella</button><button class="hb-btn ghost" id="fb-py" type="button">Probar en el mío</button></div><div class="err" id="fb-e"></div>';
-      const err = (m) => { $('fb-e').textContent = m || ''; };
-      const guardar = async (data, msg) => { err(''); const j = await adminPost('push_guardar', data); if (j.ok) { Object.assign(N, j); window.FX && FX.ok(); D.push = j.push && j.push.listo ? D.push : null; msg && toast(msg); dr2(); alCambiar && alCambiar(); } else if (j.error !== 'cancel') err(j.detalle || errTxt(j)); return j; };
-      $('fb-g').onclick = async () => { const d = { web: $('fb-w').value, vapid: $('fb-v').value, sa: $('fb-s').value }; if (!d.web.trim() && !d.vapid.trim() && !d.sa.trim()) { err('Pega al menos uno de los tres datos.'); return; } const j = await guardar(d, 'Configuración guardada ✓'); if (j && j.ok) { saveLocal && saveLocal(); const h = await api('GET', { action: 'hub' }).catch(() => null); if (h && h.ok) { D.push = h.push || null; } } };
-      if ($('fb-b')) $('fb-b').onclick = async () => { if (!confirm('Se borra la configuración de Firebase y los celulares ya no recibirán avisos de la app. ¿Seguir?')) return; const j = await adminPost('push_borrar', {}); if (j.ok) { Object.assign(N, j); D.push = null; dr2(); alCambiar && alCambiar(); } else if (j.error !== 'cancel') err(j.detalle || errTxt(j)); };
-      $('fb-c').onchange = () => guardar({ canal: $('fb-c').value }, 'Canal guardado');
-      $('fb-me').onclick = async () => { err(''); if (!D.push) { const h = await api('GET', { action: 'hub' }).catch(() => null); if (h && h.ok) D.push = h.push || null; } if (!D.push) { err('Primero guarda la configuración (y activa las notificaciones más abajo).'); return; } pushPanel(); };
-      const prueba = async (rol) => { err(''); const j = await adminPost('notif_prueba', { rol, canal: 'push' }); if (j.ok) toast('Enviada a ' + j.enviados + ' celular(es) 💌'); else if (j.error !== 'cancel') err(j.error === 'envio' ? (j.detalle || 'No se pudo enviar.') : errTxt(j)); };
-      $('fb-pe').onclick = () => prueba('ella'); $('fb-py').onclick = () => prueba('yo');
-    };
-    dr2();
-  }
-  /* --- Panel admin (Personas): personalizar las notificaciones --- */
-  async function adNotif(host) {
-    const card = document.createElement('div'); card.className = 'hb-card'; card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">Cargando…</p>'; host.appendChild(card);
-    const N = await adminPost('notif_leer', {}); if (!card.isConnected) return;
-    if (N.ok) { const pc = document.createElement('div'); pc.className = 'hb-card'; host.insertBefore(pc, card); adPush(pc, N, () => { card.isConnected && dr(); }); }
-    if (!N.ok) { card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">' + (N.error === 'cancel' ? '' : esc(errTxt(N))) + '</p>'; return; }
-    const TIPOS = { carta: ['💌 Carta del día', 'A ella, a la hora elegida'], adviento: ['🎄 Ventana de adviento', 'A ella, del 1 al 24 de diciembre'], fechas: ['📅 Fechas importantes y aniversarios', 'Según “avisar a” de cada fecha'], respuesta: ['💬 Cuando ella te responde', 'A ti'], anual: ['✨ Nuestro año (31/12)', 'A los dos'] };
-    const dr = () => {
-      card.innerHTML = '<h3>🔔 Notificaciones al celular</h3><p class="hb-small">Llegan directo al teléfono, sin correo, con la app gratuita <b>ntfy</b>. Cada quien se suscribe a su nombre de tema (secreto). Ella ve las instrucciones en Apariencia → Notificaciones.</p>' +
-        swH('nt-on', N.activo, 'Activar notificaciones', N.activo ? 'SÍ' : 'NO') +
-        '<label>Hora del aviso diario<select class="hb-in" id="nt-h">' + Array.from({ length: 24 }, (_, h) => '<option value="' + h + '"' + (N.hora === h ? ' selected' : '') + '>' + (h % 12 || 12) + ':00 ' + (h < 12 ? 'a. m.' : 'p. m.') + '</option>').join('') + '</select></label><p class="hb-small">Hora de El Salvador. También mueve la hora de los correos. Google la respeta con unos minutos de margen.</p>' +
-        '<div class="hb-list">' + Object.keys(TIPOS).map((k) => '<button type="button" class="hb-item sw' + (N.tipos.includes(k) ? ' on' : '') + '" data-t="' + k + '" role="switch" aria-checked="' + N.tipos.includes(k) + '">' + TIPOS[k][0] + '<small>' + TIPOS[k][1] + '</small></button>').join('') + '</div>' +
-        '<h4 style="margin:.8rem 0 .2rem">✍️ Mensajes personalizados</h4><p class="hb-small">Puedes usar {titulo}, {dia}, {cuando} y {fecha}. Déjalo vacío para usar el de siempre.</p>' +
-        '<label>Carta del día<input class="hb-in" id="nt-c" maxlength="200" placeholder="' + esc(N.defecto.carta) + '" value="' + esc(N.txt_carta) + '"></label><label>Adviento<input class="hb-in" id="nt-a" maxlength="200" placeholder="' + esc(N.defecto.adviento) + '" value="' + esc(N.txt_adviento) + '"></label><label>Fechas<input class="hb-in" id="nt-f" maxlength="200" placeholder="' + esc(N.defecto.fechas) + '" value="' + esc(N.txt_fechas) + '"></label>' +
-        '<div class="ad-quick"><button class="hb-btn" id="nt-g" type="button">Guardar mensajes</button></div>' +
-        '<h4 style="margin:.8rem 0 .2rem">📲 Temas (para suscribirse en ntfy)</h4><div class="hb-item" style="cursor:default">Ella<small><code>' + esc(N.temas.ella) + '</code></small></div><div class="hb-item" style="cursor:default">Tú<small><code>' + esc(N.temas.yo) + '</code></small></div>' +
-        '<h4 style="margin:.8rem 0 .2rem">🔑 Si la prueba dice «ntfy 429»</h4><p class="hb-small">ntfy.sh limita los envíos desde Google. Crea una cuenta gratis en ntfy.sh → Account → Access tokens → crea un token y pégalo aquí (empieza con <code>tk_</code>). ' + (N.token_puesto ? '<b>Ya hay un token guardado.</b>' : '') + '</p><label>Token de ntfy<input class="hb-in" id="nt-tk" autocomplete="off" placeholder="' + (N.token_puesto ? '•••• guardado (pega otro para cambiarlo, o escribe - para quitarlo)' : 'tk_…') + '"></label><div class="ad-quick"><button class="hb-btn" id="nt-tg" type="button">Guardar token</button></div>' +
-        '<div class="ad-quick"><button class="hb-btn ghost" id="nt-pe" type="button">🔔 Probar ntfy (ella)</button><button class="hb-btn ghost" id="nt-py" type="button">🔔 Probar ntfy (yo)</button><button class="hb-btn ghost" id="nt-ra" type="button">🔄 Cambiar tema de ella</button><button class="hb-btn ghost" id="nt-ins" type="button">📲 Instalar app aquí</button></div><div class="err" id="nt-e"></div>';
-      const save = async (data) => { const j = await adminPost('notif_guardar', data); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); window.FX && FX.ok(); dr(); } else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'permisos' ? 'Falta autorizar permisos: ejecuta “autorizar” en Apps Script.' : errTxt(j); };
-      $('nt-on').onclick = () => save({ activo: !N.activo });
-      $('nt-h').onchange = () => save({ hora: Number($('nt-h').value) });
-      card.querySelectorAll('.sw[data-t]').forEach((b) => b.addEventListener('click', () => save({ tipos: N.tipos.includes(b.dataset.t) ? N.tipos.filter((x) => x !== b.dataset.t) : N.tipos.concat([b.dataset.t]) })));
-      $('nt-tg').onclick = () => { const v = $('nt-tk').value.trim(); if (!v) return; save({ token: v === '-' ? '' : v }); };
-      $('nt-g').onclick = () => save({ txt_carta: $('nt-c').value.trim(), txt_adviento: $('nt-a').value.trim(), txt_fechas: $('nt-f').value.trim() });
-      const prueba = async (rol) => { const j = await adminPost('notif_prueba', { rol, canal: 'ntfy' }); if (j.ok) toast('Enviada. Si ya te suscribiste en ntfy, te llega en segundos.'); else if (j.error !== 'cancel') $('nt-e').textContent = j.error === 'envio' ? 'No se pudo enviar (' + (j.detalle || '') + ').' : errTxt(j); };
-      $('nt-pe').onclick = () => prueba('ella'); $('nt-py').onclick = () => prueba('yo');
-      $('nt-ra').onclick = async () => { if (!confirm('Se crea un tema nuevo. Ella tendrá que suscribirse otra vez con el nombre nuevo. ¿Seguir?')) return; const j = await adminPost('notif_regenerar', { rol: 'ella' }); if (j.ok) { Object.assign(N, j); D.notif_ella = j.activo ? { tema: j.temas.ella, servidor: j.servidor } : null; saveLocal(); dr(); } };
-      $('nt-ins').onclick = instalarApp;
-    };
-    dr();
-  }
+  /* ================= v17 · Módulos (hub-avisos.js, hub-disp.js, hub-estado.js) ================= */
+  const CTX = {
+    $: (i) => $(i), esc: (t) => esc(t), modal: (h, cls) => modal(h, cls), closeModal: () => closeModal(), toast: (t, a) => toast(t, a),
+    api: (...a) => api(...a), adminPost: (...a) => adminPost(...a), errTxt: (j) => errTxt(j), swH: (...a) => swH(...a),
+    D: () => D, saveLocal: () => saveLocal(), FN: () => FN(), load: () => load(), buildNav: () => buildNav(), adBody: () => adBody(),
+    instalarApp: () => instalarApp(), esApp: () => esApp(), adminCorreos: () => adminCorreos(), irTab: (t) => irTab(t),
+    devLocal: () => devLocal(), devGuardar: (v) => devGuardar(v), devCanjear: (c1) => devCanjear(c1), devAplicar: () => devAplicar(), adminOff: () => adminOff(), nombreDisp: () => nombreDisp(),
+    get GRUPOS_L() { return GRUPOS_L; }
+  };
+  const HBX = window.HBX || {}, noMod = () => ({});
+  const AVS = (HBX.avisos || noMod)(CTX), DSP = (HBX.disp || noMod)(CTX), EST = (HBX.estado || noMod)(CTX);
+  const avisosPanel = AVS.avisosPanel || (() => toast('No se pudo cargar los avisos. Recarga la página.'));
+  const adAvisos = AVS.adAvisos || ((h) => { h.innerHTML = '<p class="hb-small">No se pudo cargar. Recarga la página.</p>'; });
+  const adEstado = EST.adEstado || ((h) => { h.innerHTML = '<p class="hb-small">No se pudo cargar. Recarga la página.</p>'; });
+  const dispositivos = DSP.dispositivos || ((h) => { h.innerHTML = ''; });
 
   /* ---------------- Ayuda y arranque ---------------- */
-  function showHelp() { $('hb-help').classList.add('on'); $('hb-help-ok').focus(); }
-  function hideHelp() { $('hb-help').classList.remove('on'); try { localStorage.setItem('hub_visto', '1'); } catch (e) {} }
+  function showHelp() { const h = $('hb-help'); h.classList.add('on'); h.setAttribute('aria-hidden', 'false'); $('hb-help-ok').focus(); }
+  function hideHelp() { const h = $('hb-help'); h.classList.remove('on'); h.setAttribute('aria-hidden', 'true'); try { localStorage.setItem('hub_visto', '1'); } catch (e) {} }
 
-  const HUB_HTML = `<div id="hub" class="on" role="main">
+  /* Accesibilidad de diálogos y menú: foco atrapado, foco devuelto y Escape. */
+  const DIALOGOS = ['hb-modal', 'hb-help', 'hb-letter', 'hb-viewer'];
+  const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  let lastOutsideFocus = null, dialogsOpen = false;
+  const dialogOpen = () => DIALOGOS.map($).find((el) => el && el.classList.contains('on')) || null;
+  const focusables = (el) => Array.from(el.querySelectorAll(FOCUSABLE)).filter((x) => x.getClientRects().length && !x.hidden && x.getAttribute('aria-hidden') !== 'true');
+  function focusFirst(el) { const f = focusables(el)[0]; if (f) f.focus(); }
+  function syncDialogs() {
+    const open = dialogOpen();
+    if (open) {
+      dialogsOpen = true;
+      if (!open.contains(document.activeElement)) setTimeout(() => { if (open.classList.contains('on') && !open.contains(document.activeElement)) focusFirst(open); }, 0);
+    } else if (dialogsOpen) {
+      dialogsOpen = false;
+      if (lastOutsideFocus && lastOutsideFocus.isConnected) { try { lastOutsideFocus.focus(); } catch (e) {} }
+    }
+  }
+  function initA11y() {
+    document.addEventListener('focusin', (e) => {
+      if (!e.target.closest || !e.target.closest('#hb-modal,#hb-help,#hb-letter,#hb-viewer,.hb-nav')) lastOutsideFocus = e.target;
+    }, true);
+    DIALOGOS.forEach((id) => { const el = $(id); if (el) new MutationObserver(syncDialogs).observe(el, { attributes: true, attributeFilter: ['class'] }); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const open = dialogOpen();
+      const nav = $('hb-nav');
+      const navTrap = !open && nav && nav.classList.contains('on') && !(navDesktop && navDesktop.matches);
+      const box = open || (navTrap ? nav : null);
+      if (!box) return;
+      const f = focusables(box);
+      if (!f.length) { e.preventDefault(); box.focus(); return; }
+      const first = f[0], last = f[f.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || !box.contains(active))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (active === last || !box.contains(active))) { e.preventDefault(); first.focus(); }
+    }, true);
+  }
+
+  const HUB_HTML = `<a class="skip-link" href="#hb-view">Saltar al contenido</a>
+  <div id="hub" class="on">
     <div class="hb-head">
-      <button class="hb-ib" id="hb-burger" type="button" aria-label="Menú" aria-expanded="false">☰</button>
-      <h2 id="hb-title">Inicio</h2>
+      <button class="hb-ib" id="hb-burger" type="button" aria-label="Menú" aria-expanded="false" aria-controls="hb-nav">☰</button>
+      <div class="hb-head-copy"><span class="hb-head-kicker">Nuestro rincón</span><h2 id="hb-title">Inicio</h2></div>
       <a class="hb-ib" id="hb-close" href="index.html" aria-label="Inicio">🏠</a>
     </div>
     <nav class="hb-nav" id="hb-nav" aria-label="Secciones"></nav>
     <div class="hb-scrim" id="hb-scrim"></div>
-    <div id="hb-view" tabindex="-1"></div>
+    <main id="hb-view" tabindex="-1"></main>
   </div>
-  <div id="hb-viewer" role="dialog" aria-label="Foto" aria-hidden="true"></div>
-  <div id="hb-letter" role="dialog" aria-label="Carta" aria-hidden="true"></div>
-  <div id="hb-modal" role="dialog" aria-modal="true"></div>
-  <div id="hb-help" role="dialog" aria-modal="true" aria-label="Ayuda"><div class="hbox">
+  <div id="hb-viewer" role="dialog" aria-modal="true" aria-label="Foto" aria-hidden="true"></div>
+  <div id="hb-letter" role="dialog" aria-modal="true" aria-label="Carta" aria-hidden="true"></div>
+  <div id="hb-modal" role="dialog" aria-modal="true" aria-hidden="true"></div>
+  <div id="hb-help" role="dialog" aria-modal="true" aria-label="Ayuda" aria-hidden="true"><div class="hbox">
     <h3>Bienvenida, mi amor</h3>
     <ul>
       <li>☰ <b>El menú</b> (arriba a la izquierda) te lleva a cada sección: lugares, fotos, fechas y cartas.</li>
@@ -1748,7 +1830,7 @@
 
   function init() {
     document.body.insertAdjacentHTML('beforeend', HUB_HTML);
-    applyLook(); buildNav(); buildTabbar();
+    applyLook(); buildNav(); buildTabbar(); initA11y(); syncNavA11y();
     const right = $('hb-close');
     if (PAGE === 'home') { right.href = 'regalo.html'; right.textContent = '🎁'; right.setAttribute('aria-label', 'Regalo y calendario'); }
     else { right.href = 'index.html'; right.textContent = '🏠'; right.setAttribute('aria-label', 'Inicio'); }

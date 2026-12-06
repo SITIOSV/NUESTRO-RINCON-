@@ -1,0 +1,150 @@
+/* =====================================================================
+   NUESTRO RINCÓN · TOKENS DE MARCA
+   ---------------------------------------------------------------------
+   Una sola fuente de verdad para color, tipografía, espacio, capas y
+   movimiento. La cargan hub.css (páginas del hub), intro.css, regalo.css
+   y migracion.html.
+   ===================================================================== */
+
+:root {
+  /* Marca (se conservan los nombres antiguos para no romper nada) */
+  --wine-red: #5a1030;
+  --wine-deep: #2a0a1c;
+  --ink: #24140a;
+  --title-ink: #8a0c2b;
+  --paper-brown: #7a4a1e;
+  --pp0: #efd9ab;
+  --pp1: #e0bd88;
+  --pp2: #c79a63;
+  --pt1: 120, 70, 28;
+  --pt2: 110, 62, 22;
+  --pedge: 80, 42, 14;
+  --pline-rgb: 122, 74, 30;
+  --passion-red: #dc143c;
+  --soft-pink: #ffb6c1;
+  --gold: #d4af37;
+  --gold-light: #f7e29c;
+  --gold-rgb: 212, 175, 55;
+  --deep-black: #09050a;
+  --ivory: #fff5e9;
+  --ivory-dark: #f2dec8;
+
+  /* Superficies y texto */
+  --bg-deep: #09050a;
+  --bg: #12060d;
+  --bg-soft: #160711;
+  --surface-solid: #1a0a12;
+  --surface: rgba(255, 245, 233, .055);
+  --surface-2: rgba(255, 245, 233, .09);
+  --surface-3: rgba(255, 245, 233, .14);
+  --line: rgba(var(--gold-rgb), .28);
+  --line-soft: rgba(255, 245, 233, .08);
+  --line-strong: rgba(var(--gold-rgb), .55);
+  --text: var(--ivory);
+  --text-soft: rgba(255, 245, 233, .84);
+  --text-muted: rgba(255, 245, 233, .62);
+
+  /* Estados */
+  --success: #6fcf8a;
+  --success-soft: #b9f0c4;
+  --warning: #e6b84f;
+  --warning-soft: #ffe2a8;
+  --danger: #ff6b6b;
+  --danger-soft: #ffb3b3;
+  --info: #7fb8e8;
+  --info-soft: #b9dcff;
+
+  /* Acento (los temas lo cambian) */
+  --accent: var(--gold);
+  --accent-strong: var(--gold);
+  --accent-soft: var(--gold-light);
+  --accent-rgb: var(--gold-rgb);
+  --bg-glow: rgba(var(--gold-rgb), .09);
+
+  /* Tipografía */
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Montserrat', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-script: 'Great Vibes', cursive;
+  --font-caps: 'Cinzel', serif;
+  --fs-xs: .7rem;
+  --fs-sm: .8rem;
+  --fs-base: .92rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.15rem;
+  --fs-xl: 1.35rem;
+  --fs-2xl: 1.7rem;
+  --fs-3xl: clamp(1.8rem, 5vw, 2.5rem);
+
+  /* Espacio, radios y sombras */
+  --sp-1: .4rem;
+  --sp-2: .8rem;
+  --sp-3: 1.2rem;
+  --sp-4: 1.6rem;
+  --sp-5: 2rem;
+  --sp-6: 2.8rem;
+  --sp1: .4rem;
+  --sp2: .8rem;
+  --sp3: 1.2rem;
+  --rad-sm: 10px;
+  --rad-md: 14px;
+  --rad-lg: 18px;
+  --rad-xl: 22px;
+  --rad-pill: 999px;
+  --rad: var(--rad-md);
+  --shadow-1: 0 8px 24px rgba(0, 0, 0, .28);
+  --shadow-2: 0 18px 50px rgba(0, 0, 0, .45);
+  --shadow-3: 0 30px 90px rgba(0, 0, 0, .62);
+  --glow: 0 0 24px rgba(var(--accent-rgb), .22);
+
+  /* Movimiento */
+  --ease-cine: cubic-bezier(.22, .8, .18, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-fast: .15s;
+  --dur: .28s;
+  --dur-slow: .6s;
+
+  /* Capas */
+  --z-fx: 3;
+  --z-header: 4;
+  --z-nav: 26;
+  --z-shell: 25;
+  --z-viewer: 27;
+  --z-help: 28;
+  --z-modal: 29;
+  --z-toast: 45;
+  --z-block: 65;
+  --z-block-pass: 70;
+  --z-busy: 2147483000;
+
+  /* Medidas */
+  --sidebar-w: 286px;
+  --content-w: 1080px;
+  --tab-h: 64px;
+}
+
+html[data-tema="navidad"] {
+  --accent: #e8c25a;
+  --accent-strong: #d2a53a;
+  --accent-soft: #f4e3a8;
+  --accent-rgb: 232, 194, 90;
+  --passion-red: #c8102e;
+  --bg-glow: rgba(46, 125, 50, .16);
+}
+html[data-tema="sanvalentin"] {
+  --accent: #ff6f91;
+  --accent-strong: #e84c74;
+  --accent-soft: #ffc2d1;
+  --accent-rgb: 255, 111, 145;
+  --passion-red: #ff2e63;
+  --bg-glow: rgba(255, 46, 99, .16);
+}
+html[data-tema="doce"] {
+  --accent: #f2c14e;
+  --accent-strong: #d9a62e;
+  --accent-soft: #fff0c2;
+  --accent-rgb: 242, 193, 78;
+  --passion-red: #b0123a;
+  --bg-glow: rgba(242, 193, 78, .18);
+}
+

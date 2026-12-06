@@ -1,11 +1,18 @@
-/* Animación de entrada: el calendario en perspectiva. Se reproduce una vez por sesión. */
+/* Animación de entrada: el calendario en perspectiva. La comparten index.html y regalo.html.
+   Se reproduce una vez por sesión y puede terminar con el "te amo" diario de variedad.js. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const RM = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const MONTHS_UP = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-  const S = { introActive: true };
-  const EXP = () => null;
+  const CFG = Object.assign({
+    storageKey: 'intro_visto',
+    fnKey: 'intro_calendario',
+    final: true,
+    onDone: null
+  }, window.__INTRO_CONFIG || {});
+  const S = { introActive: false };
+  const EXP = () => window.__EXP || null;
   function fallbackToday() {
     try {
       const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
@@ -17,11 +24,42 @@
   const todayUTC = () => fallbackToday();
 
   let sharedTickCtx = null;   // un solo AudioContext para los "clip" (la simulación repite la intro varias veces)
-  function runIntro(forUTC) {
+  let current = null;         // promesa de la intro en curso (evita dos a la vez)
+  let resetBusy = false;
+
+  /* Deja el telón del calendario listo para repetirse (simulación desde el panel). */
+  function resetIntroDom() {
+    const root = $('intro-cal'), sheet = $('cal-sheet'), rig = $('cal-rig');
+    if (!root || !sheet || !rig) return;
+    [rig, $('cal-fade'), $('cal-flash')].forEach((el) => { if (el && el.getAnimations) el.getAnimations().forEach((a) => { try { a.cancel(); } catch (e) {} }); });
+    sheet.innerHTML = ''; sheet.removeAttribute('style');
+    rig.className = 'cal-rig'; rig.removeAttribute('style');
+    [$('cal-fade'), $('cal-flash')].forEach((el) => { if (el) el.removeAttribute('style'); });
+    root.classList.remove('leaving', 'gone');
+    root.style.animation = 'none'; void root.offsetWidth; root.style.animation = '';   // reinicia la red de seguridad de 16 s
+  }
+
+  function runIntro(forUTC, opts) {
+    opts = opts || {};
+    const root = $('intro-cal');
+    if (!root) return Promise.resolve();
+    if (current) return current;
+    S.introActive = true;
     // las medidas del calendario dependen de las tipografías: se espera a que carguen (máx. 1.8 s)
     const fontsReady = (document.fonts && document.fonts.ready) ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1800))]) : Promise.resolve();
-    return fontsReady.catch(() => {}).then(() => runIntroCore(forUTC));
+    const p = fontsReady.catch(() => {}).then(() => runIntroCore(forUTC)).catch(() => {
+      S.introActive = false;
+      root.classList.add('gone');
+    });
+    current = p;
+    p.then(() => {
+      current = null;
+      S.introActive = false;
+      if (!opts.simulate && typeof CFG.onDone === 'function') { try { CFG.onDone(); } catch (e) {} }
+    });
+    return p;
   }
+
   function runIntroCore(forUTC) {
     const root = $('intro-cal'), sheet = $('cal-sheet'), rig = $('cal-rig'), flash = $('cal-flash');
     if (!root || !sheet || !rig) { S.introActive = false; return Promise.resolve(); }
@@ -64,10 +102,20 @@
     sheet.style.top = (-cy) + 'px';
 
     let finished = false, timers = [], anims = [], resolveFn;
+    let skipEl = null, skipFn = null, escFn = null;
+    const wakeFns = [];
     const done = new Promise((r) => { resolveFn = r; });
 
+    function unbind() {
+      if (skipEl && skipFn) skipEl.removeEventListener('click', skipFn);
+      if (escFn) window.removeEventListener('keydown', escFn);
+      wakeFns.forEach((w) => window.removeEventListener(w[0], w[1]));
+      skipEl = skipFn = escFn = null;
+      wakeFns.length = 0;
+    }
     function leave(quick) {
       if (finished) return; finished = true;
+      unbind();
       timers.forEach(clearTimeout); anims.forEach((a) => { try { a.pause(); } catch (e) {} });
       if (flash && flash.animate && !RM) { flash.animate([{ opacity: 0 }, { opacity: quick ? 0.55 : 0.95, offset: 0.4 }, { opacity: 0 }], { duration: quick ? 500 : 1000 }); }
       timers = [
@@ -79,18 +127,25 @@
     let finStarted = false;
     function fin() {
       if (finStarted || finished) return; finStarted = true;
-      if (!window.Finale || FNc.intro_final === false) { leave(false); return; }
+      if (!CFG.final || !window.Finale || FNc.intro_final === false) { leave(false); return; }
       const dd = new Date(t), txt = dd.getUTCDate() + ' de ' + MONTHS_UP[dd.getUTCMonth()].toLowerCase() + ' de ' + dd.getUTCFullYear();
       window.Finale.play(t, document.body, { fechaTxt: txt }).then(() => leave(true)).catch(() => leave(true));
     }
-    $('intro-skip').addEventListener('click', () => { if (finStarted) return; leave(true); });
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !finished) leave(true); });
+    skipEl = $('intro-skip');
+    skipFn = () => { if (finStarted) return; leave(true); };
+    if (skipEl) skipEl.addEventListener('click', skipFn);
+    escFn = (e) => { if (e.key === 'Escape' && !finished) leave(true); };
+    window.addEventListener('keydown', escFn);
 
     // "clip, clip, clip": cada día se sombrea con un tic hasta llegar a la fecha de hoy
     let tickCtx = sharedTickCtx;
     if (!tickCtx) { try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) tickCtx = sharedTickCtx = new AC(); } catch (e) {} }
-    const wake = () => { if (tickCtx && tickCtx.state === 'suspended') { try { tickCtx.resume(); } catch (e) {} } };
-    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, wake, { once: true, passive: true }));
+    const wake = () => {
+      if (tickCtx && tickCtx.state === 'suspended') { try { tickCtx.resume(); } catch (e) {} }
+      if (tickCtx && tickCtx.state === 'running') unbindWake();
+    };
+    function unbindWake() { wakeFns.forEach((w) => window.removeEventListener(w[0], w[1])); wakeFns.length = 0; }
+    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => { window.addEventListener(ev, wake, { once: true, passive: true }); wakeFns.push([ev, wake]); });
     const clip = (final) => {
       if (!tickCtx || tickCtx.state !== 'running') return;
       try {
@@ -105,6 +160,8 @@
       // movimiento reducido: sin cámara, pero SÍ se ve el sombreado día a día, el clip y la fecha iluminada
       const s = Math.min(innerWidth * 0.88 / W, innerHeight * 0.82 / H, 1.4);
       rig.style.transform = 'scale(' + s + ')';
+      sheet.style.left = (-W / 2) + 'px'; sheet.style.top = (-H / 2) + 'px';   // sin cámara: el mes completo, centrado
+      const fadeEl = $('cal-fade'); if (fadeEl) fadeEl.style.opacity = '0';   // el telón inicial no debe tapar el calendario
       const g0 = 1200, gp = 620;
       for (let i = 0; i < tIdx; i++) timers.push(setTimeout(() => { if (finished) return; dayCells[i].classList.add('past'); clip(false); }, g0 + i * gp));
       const tEnd = g0 + tIdx * gp + 300;
@@ -149,13 +206,25 @@
     return done;
   }
 
+  /* Ganchos para el panel del regalo: repetir la intro con una fecha concreta. */
+  window.IntroCal = {
+    isActive: () => !!S.introActive,
+    reset: () => { if (!S.introActive && !resetBusy) { resetBusy = true; resetIntroDom(); resetBusy = false; } },
+    simulate(utc) {
+      if (S.introActive) return Promise.resolve();
+      resetIntroDom();
+      return runIntro(utc, { simulate: true });
+    }
+  };
 
   const root = $('intro-cal');
-  const FNc = (() => { try { return (JSON.parse(localStorage.getItem('hub_v1') || '{}').fn) || {}; } catch (e) { return {}; } })();
-  if (FNc.intro_calendario === false && root) { root.classList.add('gone'); return; }
-  let visto = false; try { visto = sessionStorage.getItem('intro_visto') === '1'; } catch (e) {}
-  try { if (/[?&]intro=1\b/.test(location.search)) visto = false; } catch (e) {}
   if (!root) return;
-  if (visto) { root.classList.add('gone'); return; }          // al volver al Inicio dentro de la misma visita no se repite
-  runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem('intro_visto', '1'); } catch (e) {} });
+  let force = false;
+  try { force = /[?&]intro=1\b/.test(location.search); } catch (e) {}
+  const FNc = (() => { try { return (JSON.parse(localStorage.getItem('hub_v1') || '{}').fn) || {}; } catch (e) { return {}; } })();
+  if (!force && (FNc[CFG.fnKey] === false || FNc[CFG.fnKey] === 0)) { root.classList.add('gone'); return; }
+  let visto = false; try { visto = sessionStorage.getItem(CFG.storageKey) === '1'; } catch (e) {}
+  if (force) visto = false;
+  if (visto) { root.classList.add('gone'); return; }          // al volver dentro de la misma visita no se repite
+  runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem(CFG.storageKey, '1'); } catch (e) {} });
 })();

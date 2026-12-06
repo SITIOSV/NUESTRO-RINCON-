@@ -3,12 +3,12 @@
   'use strict';
   if (window.HBusy) return;
   var n = 0, showT = null, slowT = null, shownAt = 0, hideT = null, el = null, msgEl = null, hintEl = null;
-  var css = '#hb-busy{position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(9,5,10,.72);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);font-family:Montserrat,system-ui,sans-serif;cursor:progress}' +
+  var css = '#hb-busy{position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(9,5,10,.72);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);font-family:var(--font-sans,system-ui,sans-serif);cursor:progress}' +
     '#hb-busy.on{display:flex}' +
-    '#hb-busy .bx{display:flex;flex-direction:column;align-items:center;gap:.7rem;text-align:center;background:#1a0a12;color:#FFF5E9;border:1px solid rgba(212,175,55,.5);border-radius:16px;padding:1.4rem 1.6rem;width:min(88vw,320px);box-shadow:0 14px 50px rgba(0,0,0,.6)}' +
-    '#hb-busy .sp{width:40px;height:40px;border-radius:50%;border:3px solid rgba(212,175,55,.22);border-top-color:#F7E29C;animation:hbspin .9s linear infinite}' +
-    '#hb-busy .m{font-size:1rem;font-weight:600;color:#F7E29C;line-height:1.35}' +
-    '#hb-busy .h{font-size:.78rem;color:rgba(255,245,233,.7);line-height:1.4;min-height:1.1em}' +
+    '#hb-busy .bx{display:flex;flex-direction:column;align-items:center;gap:.7rem;text-align:center;background:var(--surface-solid,#1a0a12);color:var(--text,#fff5e9);border:1px solid var(--line-strong,rgba(212,175,55,.5));border-radius:var(--rad-lg,16px);padding:1.4rem 1.6rem;width:min(88vw,320px);box-shadow:var(--shadow-2,0 14px 50px rgba(0,0,0,.6))}' +
+    '#hb-busy .sp{width:40px;height:40px;border-radius:50%;border:3px solid rgba(var(--accent-rgb,212,175,55),.22);border-top-color:var(--accent-soft,#f7e29c);animation:hbspin .9s linear infinite}' +
+    '#hb-busy .m{font-size:1rem;font-weight:600;color:var(--accent-soft,#f7e29c);line-height:1.35}' +
+    '#hb-busy .h{font-size:.78rem;color:var(--text-muted,rgba(255,245,233,.7));line-height:1.4;min-height:1.1em}' +
     '@keyframes hbspin{to{transform:rotate(360deg)}}';
   function build() {
     if (el) return;
