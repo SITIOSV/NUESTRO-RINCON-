@@ -295,6 +295,17 @@
   const goldMat = new THREE.MeshStandardMaterial({ color: COLORS.gold, roughness: 0.28, metalness: 0.85, emissive: 0x4a3600, emissiveIntensity: 0.7 });
   const innerMat = new THREE.MeshStandardMaterial({ color: 0xff8fbd, roughness: 0.6, emissive: 0xff5a9c, emissiveIntensity: 0.55, side: THREE.DoubleSide });
 
+  /* Colores nuevos: el módulo de extras puede teñir la caja y el lazo sin tocar nada más. */
+  window.RegaloTint = function (c) {
+    try {
+      if (!c) return;
+      if (c.box) boxMat.color.set(c.box);
+      if (c.ribbon) ribbonMat.color.set(c.ribbon);
+      if (c.box) { boxMat.emissive.set(c.box); boxMat.emissive.multiplyScalar(0.24); }
+      if (c.ribbon) { ribbonMat.emissive.set(c.ribbon); ribbonMat.emissive.multiplyScalar(0.2); }
+    } catch (e) {}
+  };
+
   const BODY_W = 2, BODY_H = 1.5, T = 0.08;
   const LID_W = 2.14, LID_H = 0.56;
 
@@ -439,7 +450,17 @@
     gold:  { lo: new THREE.Color(0xb8860b), hi: new THREE.Color(0xffe08a) },
     coral: { lo: new THREE.Color(0xd94f5c), hi: new THREE.Color(0xffb3a7) },
     cream: { lo: new THREE.Color(0xe8d3b0), hi: new THREE.Color(0xfff6e4) },
-    lilac: { lo: new THREE.Color(0x8f63a8), hi: new THREE.Color(0xe0c8f0) }
+    lilac: { lo: new THREE.Color(0x8f63a8), hi: new THREE.Color(0xe0c8f0) },
+    blue:  { lo: new THREE.Color(0x2a4fa8), hi: new THREE.Color(0x9fc6ff) },
+    teal:  { lo: new THREE.Color(0x1d7f7a), hi: new THREE.Color(0x9ff0e2) },
+    purple:{ lo: new THREE.Color(0x5a2f8a), hi: new THREE.Color(0xd8b8ff) },
+    orange:{ lo: new THREE.Color(0xc25a1e), hi: new THREE.Color(0xffc58a) },
+    mint:  { lo: new THREE.Color(0x3f9470), hi: new THREE.Color(0xcfffe4) },
+    silver:{ lo: new THREE.Color(0x8a93a3), hi: new THREE.Color(0xf4f7ff) },
+    navy:  { lo: new THREE.Color(0x182a5a), hi: new THREE.Color(0x8aa8ff) },
+    magenta:{ lo: new THREE.Color(0x8e1a62), hi: new THREE.Color(0xffa8dc) },
+    peach: { lo: new THREE.Color(0xd9785a), hi: new THREE.Color(0xffd8c8) },
+    lemon: { lo: new THREE.Color(0xbca22a), hi: new THREE.Color(0xfff4a8) }
   };
 
   const DESIGNS = [
@@ -462,7 +483,18 @@
     { name: 'gracias', text: ['GRACIAS', 'POR EXISTIR'], font: 'Great Vibes', weight: 400, step: 0.46, gap: 0.36, size: 1.02, colors: ['#fffaf0', '#f2dca8', '#b88b3e'], glow: 'rgba(255,225,160,.85)', stroke: 'rgba(255,250,240,.4)', mix: [['lily', 'ivory'], ['gerbera', 'gold'], ['rose', 'cream'], ['lily', 'white'], ['gerbera', 'ivory']], count: 18, dome: [1.0, 0.76, 1.0, 2.72], scale: 1.02, wrap: ['#fff8e6', 0.22, 0.35, 0.11, 0.96, 2.08], ribbon: '#c9a227', leaf: 10, baby: 40, stem: 0x46a16a },
     { name: 'mi felicidad', text: ['MI FELICIDAD'], font: 'Cinzel', weight: 700, step: 0.5, gap: 0.46, size: 1.0, colors: ['#fff2f8', '#f7c6dc', '#c46f99'], glow: 'rgba(255,150,195,.9)', stroke: 'rgba(255,240,248,.45)', mix: [['rose', 'pink'], ['lily', 'gold'], ['gerbera', 'white'], ['rose', 'blush'], ['lily', 'ivory'], ['gerbera', 'pink']], count: 19, dome: [1.06, 0.72, 1.06, 2.72], scale: 1.02, wrap: ['#ffeaf3', 0.2, 0.36, 0.11, 0.97, 2.09], ribbon: '#d4af37', leaf: 10, baby: 36, stem: 0x42a06a },
     { name: 'infinito', text: ['TE AMO', 'INFINITO'], font: 'Cormorant Garamond', weight: 600, step: 0.55, gap: 0.5, size: 1.04, colors: ['#fff0f3', '#ffaec4', '#b73560'], glow: 'rgba(255,95,140,.9)', stroke: 'rgba(255,240,244,.45)', mix: [['rose', 'red'], ['gerbera', 'pink'], ['lily', 'white'], ['rose', 'wine'], ['gerbera', 'blush'], ['lily', 'red']], count: 20, dome: [1.1, 0.7, 1.1, 2.74], scale: 1.03, wrap: ['#ffdde7', 0.19, 0.37, 0.12, 0.98, 2.1], ribbon: '#d4af37', leaf: 11, baby: 30, stem: 0x3f9b62 },
-    { name: 'para siempre', text: ['PARA SIEMPRE'], font: 'Great Vibes', weight: 400, step: 0.47, gap: 0.37, size: 1.05, colors: ['#fffaf6', '#f7d9e2', '#c995a8'], glow: 'rgba(255,200,220,.85)', stroke: 'rgba(255,250,246,.4)', mix: [['lily', 'blush'], ['rose', 'ivory'], ['gerbera', 'cream'], ['lily', 'white'], ['rose', 'gold'], ['gerbera', 'blush']], count: 19, dome: [1.04, 0.76, 1.04, 2.74], scale: 1.03, wrap: ['#fff3f5', 0.22, 0.36, 0.11, 0.97, 2.1], ribbon: '#d8b4a0', leaf: 10, baby: 42, stem: 0x47a36b }
+    { name: 'para siempre', text: ['PARA SIEMPRE'], font: 'Great Vibes', weight: 400, step: 0.47, gap: 0.37, size: 1.05, colors: ['#fffaf6', '#f7d9e2', '#c995a8'], glow: 'rgba(255,200,220,.85)', stroke: 'rgba(255,250,246,.4)', mix: [['lily', 'blush'], ['rose', 'ivory'], ['gerbera', 'cream'], ['lily', 'white'], ['rose', 'gold'], ['gerbera', 'blush']], count: 19, dome: [1.04, 0.76, 1.04, 2.74], scale: 1.03, wrap: ['#fff3f5', 0.22, 0.36, 0.11, 0.97, 2.1], ribbon: '#d8b4a0', leaf: 10, baby: 42, stem: 0x47a36b },
+    // ---- NUEVOS DISEÑOS (se suman a los 20 anteriores; el ciclo ahora es de 30 días) ----
+    { name: 'aurora boreal', text: ['AURORA DE MI VIDA'], font: 'Cinzel', weight: 700, step: 0.48, gap: 0.42, size: 0.92, colors: ['#eaffff', '#9ff0e2', '#4aa8c8'], glow: 'rgba(110,255,230,.95)', stroke: 'rgba(235,255,255,.5)', mix: [['lily', 'teal'], ['rose', 'blue'], ['gerbera', 'mint'], ['lily', 'purple'], ['rose', 'teal'], ['gerbera', 'blue']], count: 20, dome: [1.06, 0.72, 1.06, 2.74], scale: 1.03, wrap: ['#d8fff6', 0.2, 0.36, 0.12, 0.98, 2.1], ribbon: '#2f9a8f', leaf: 11, baby: 36, stem: 0x2f9a7a },
+    { name: 'atardecer', text: ['ATARDECER CONTIGO'], font: 'Cormorant Garamond', weight: 600, step: 0.48, gap: 0.44, size: 0.96, colors: ['#fff4ea', '#ffc58a', '#d9785a'], glow: 'rgba(255,170,100,.95)', stroke: 'rgba(255,246,236,.45)', mix: [['rose', 'coral'], ['gerbera', 'orange'], ['lily', 'peach'], ['rose', 'peach'], ['lily', 'ivory'], ['gerbera', 'coral']], count: 19, dome: [1.04, 0.74, 1.04, 2.72], scale: 1.03, wrap: ['#ffe6d6', 0.2, 0.36, 0.12, 0.98, 2.1], ribbon: '#c25a1e', leaf: 10, baby: 34, stem: 0x3f9a62 },
+    { name: 'océano', text: ['MI OCÉANO'], font: 'Great Vibes', weight: 400, step: 0.5, gap: 0.4, size: 1.08, colors: ['#f2fbff', '#9fc6ff', '#3a6ed8'], glow: 'rgba(120,190,255,.95)', stroke: 'rgba(240,250,255,.45)', mix: [['lily', 'blue'], ['rose', 'teal'], ['gerbera', 'mint'], ['lily', 'white'], ['rose', 'blue']], count: 18, dome: [1.02, 0.76, 1.02, 2.76], scale: 1.04, wrap: ['#e0f4ff', 0.22, 0.35, 0.11, 0.97, 2.1], ribbon: '#3a6ed8', leaf: 10, baby: 38, stem: 0x3a9a86 },
+    { name: 'lavanda real', text: ['MI LAVANDA'], font: 'Cormorant Garamond', weight: 600, step: 0.52, gap: 0.46, size: 1.02, colors: ['#fbf6ff', '#d8b8ff', '#8f63a8'], glow: 'rgba(205,150,255,.95)', stroke: 'rgba(250,244,255,.45)', mix: [['rose', 'purple'], ['lily', 'lilac'], ['gerbera', 'purple'], ['rose', 'lilac'], ['lily', 'white']], count: 19, dome: [1.04, 0.74, 1.04, 2.72], scale: 1.03, wrap: ['#f0e2ff', 0.2, 0.36, 0.11, 0.97, 2.1], ribbon: '#8f63a8', leaf: 10, baby: 36, stem: 0x5f8f6a },
+    { name: 'medianoche', text: ['MI MEDIANOCHE'], font: 'Cinzel', weight: 700, step: 0.5, gap: 0.46, size: 0.98, colors: ['#f4f7ff', '#c2cde0', '#5a6a8a'], glow: 'rgba(150,180,255,.9)', stroke: 'rgba(244,247,255,.5)', mix: [['lily', 'navy'], ['rose', 'silver'], ['gerbera', 'blue'], ['lily', 'white'], ['rose', 'navy']], count: 18, dome: [1.0, 0.76, 1.0, 2.76], scale: 1.03, wrap: ['#e6ecfa', 0.21, 0.35, 0.11, 0.97, 2.1], ribbon: '#8a93a3', leaf: 9, baby: 38, stem: 0x4a8a6a },
+    { name: 'cerezo', text: ['FLOR DE CEREZO'], font: 'Great Vibes', weight: 400, step: 0.46, gap: 0.37, size: 1.04, colors: ['#fff3f9', '#ffa8dc', '#8e1a62'], glow: 'rgba(255,130,200,.95)', stroke: 'rgba(255,244,249,.45)', mix: [['rose', 'magenta'], ['gerbera', 'pink'], ['lily', 'blush'], ['rose', 'pink'], ['lily', 'white'], ['gerbera', 'magenta']], count: 20, dome: [1.06, 0.72, 1.06, 2.74], scale: 1.03, wrap: ['#ffe4f2', 0.2, 0.37, 0.12, 0.98, 2.12], ribbon: '#c0448a', leaf: 11, baby: 36, stem: 0x3f9a66 },
+    { name: 'primavera', text: ['MI PRIMAVERA'], font: 'Cormorant Garamond', weight: 600, step: 0.5, gap: 0.46, size: 1.02, colors: ['#f7fff9', '#cfffe4', '#4fae8a'], glow: 'rgba(140,255,200,.9)', stroke: 'rgba(245,255,248,.45)', mix: [['gerbera', 'mint'], ['lily', 'white'], ['rose', 'peach'], ['gerbera', 'white'], ['lily', 'mint']], count: 18, dome: [1.02, 0.76, 1.02, 2.74], scale: 1.04, wrap: ['#e8fff2', 0.22, 0.35, 0.11, 0.97, 2.1], ribbon: '#4fae8a', leaf: 10, baby: 40, stem: 0x3f9f6a },
+    { name: 'fuego de amor', text: ['FUEGO DE AMOR'], font: 'Cinzel', weight: 700, step: 0.52, gap: 0.48, size: 0.98, colors: ['#fff4e6', '#ffc27a', '#c94b1e'], glow: 'rgba(255,130,60,.95)', stroke: 'rgba(255,246,236,.5)', mix: [['rose', 'red'], ['gerbera', 'orange'], ['lily', 'gold'], ['rose', 'coral'], ['lily', 'ivory'], ['gerbera', 'red']], count: 20, dome: [1.1, 0.7, 1.1, 2.74], scale: 1.03, wrap: ['#ffe0cc', 0.18, 0.37, 0.12, 0.98, 2.1], ribbon: '#c25a1e', leaf: 11, baby: 30, stem: 0x3f9a5e },
+    { name: 'mi cielo', text: ['MI CIELO'], font: 'Great Vibes', weight: 400, step: 0.52, gap: 0.4, size: 1.1, colors: ['#ffffff', '#cfe0ff', '#6a8ce0'], glow: 'rgba(170,205,255,.95)', stroke: 'rgba(250,253,255,.5)', mix: [['lily', 'blue'], ['rose', 'white'], ['gerbera', 'silver'], ['lily', 'navy'], ['rose', 'blue']], count: 17, dome: [1.0, 0.76, 1.0, 2.76], scale: 1.04, wrap: ['#eff6ff', 0.22, 0.35, 0.11, 0.97, 2.1], ribbon: '#6a8ce0', leaf: 9, baby: 40, stem: 0x4a9a7a },
+    { name: 'beso de luna', text: ['BESO DE LUNA'], font: 'Cormorant Garamond', weight: 600, step: 0.5, gap: 0.45, size: 1.02, colors: ['#fbfaff', '#e0d8ff', '#8f8ac8'], glow: 'rgba(210,200,255,.9)', stroke: 'rgba(251,250,255,.45)', mix: [['lily', 'silver'], ['rose', 'lilac'], ['gerbera', 'purple'], ['lily', 'white'], ['rose', 'silver']], count: 18, dome: [1.02, 0.74, 1.02, 2.74], scale: 1.03, wrap: ['#f2efff', 0.21, 0.36, 0.11, 0.97, 2.1], ribbon: '#9a93c8', leaf: 10, baby: 38, stem: 0x5a8f7a }
   ];
 
   function designForToday() {
@@ -1458,13 +1490,22 @@
     openAdmin('admin');
   }, true);
 
-  /* ---- Historial: aparece después del 12/12 ---- */
+  /* ---- Historial: aparece después del 12/12 · recuerdo permanente ---- */
   const btnHistory = $('btn-history');
-  function updateHistoryBtn() { btnHistory.hidden = !(todayES() > LAST_UTC); }
+  const btnRecuerdo = $('btn-recuerdo');
+  function updateHistoryBtn() {
+    const despues = todayES() > LAST_UTC;
+    btnHistory.hidden = !despues;
+    if (btnRecuerdo) btnRecuerdo.hidden = !despues;
+  }
   updateHistoryBtn();
   setInterval(updateHistoryBtn, 60000);
   document.addEventListener('visibilitychange', updateHistoryBtn);
   btnHistory.addEventListener('click', () => openAdmin('history'));
+  if (btnRecuerdo) btnRecuerdo.addEventListener('click', () => {
+    if (window.Romance12 && window.Romance12.openSpecial()) return;
+    showCarta(MESSAGES.length - 1);
+  });
 
   /* ---- Generar imagen de la carta ---- */
   const wrapLines = (c, text, maxW) => {
@@ -1861,5 +1902,7 @@
   }
 
   /* Puente de solo lectura para el módulo 12/12 */
-  window.__EXP = Object.freeze({ afterIntro, todayES, idxFor, START_UTC, LAST_UTC, LAST_IDX: MESSAGES.length - 1, openAdmin, closeAdmin, chime: () => AudioFX.chime() });
+  window.__EXP = Object.freeze({ afterIntro, todayES, idxFor, START_UTC, LAST_UTC, LAST_IDX: MESSAGES.length - 1, openAdmin, closeAdmin,
+    carta12: () => { const m = MESSAGES[MESSAGES.length - 1]; return { titulo: m.title, parrafos: m.lines.slice(), cierre: m.quote }; },
+    chime: () => AudioFX.chime() });
 })();

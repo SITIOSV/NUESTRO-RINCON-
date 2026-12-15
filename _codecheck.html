@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>codecheck</title></head>
+<body>
+<script>
+  window.__err = null;
+  window.addEventListener('error', function (e) {
+    window.__err = (e && e.message) || 'error';
+  }, true);
+</script>
+<script src="apps-script/Code.gs"></script>
+<script>
+  window.__loaded = true;
+</script>
+</body></html>

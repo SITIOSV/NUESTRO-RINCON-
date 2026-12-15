@@ -226,5 +226,12 @@
   let visto = false; try { visto = sessionStorage.getItem(CFG.storageKey) === '1'; } catch (e) {}
   if (force) visto = false;
   if (visto) { root.classList.add('gone'); return; }          // al volver dentro de la misma visita no se repite
-  runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem(CFG.storageKey, '1'); } catch (e) {} });
+  const startIntro = () => {
+    runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem(CFG.storageKey, '1'); } catch (e) {} });
+  };
+  // Nuevo inicio opcional (regalo.html): se espera a que termine el preludio.
+  let pre = null;
+  try { pre = typeof window.__INTRO_PRELUDE === 'function' ? window.__INTRO_PRELUDE() : null; } catch (e) { pre = null; }
+  if (pre && typeof pre.then === 'function') Promise.resolve(pre).catch(() => {}).then(startIntro);
+  else startIntro();
 })();

@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="regalo.css">
 <link rel="stylesheet" href="intro.css">
+<link rel="stylesheet" href="regalo-extras.css">
 
 <script src="busy.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
@@ -55,6 +56,7 @@
   <header class="top-bar">
     <div class="top-controls">
       <a class="glass-btn" id="btn-home" href="index.html" aria-label="Volver al inicio">🏠 Inicio</a>
+      <button class="glass-btn" id="btn-tema" type="button" aria-label="Cambiar color" title="Cambiar color">🎨</button>
       <button class="glass-btn" id="btn-sound" aria-label="Activar o silenciar la música">
         <span class="sound-bars" id="sound-bars"><span></span><span></span><span></span><span></span></span>
         <span id="sound-label">Música</span>
@@ -62,6 +64,7 @@
       <button class="glass-btn" id="btn-history" hidden aria-label="Historial de cartas" title="Historial de cartas">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="8.5" cy="14" r="1" fill="currentColor"/><circle cx="12" cy="14" r="1" fill="currentColor"/><circle cx="15.5" cy="14" r="1" fill="currentColor"/><circle cx="8.5" cy="17.2" r="1" fill="currentColor"/><circle cx="12" cy="17.2" r="1" fill="currentColor"/></svg>
       </button>
+      <button class="glass-btn" id="btn-recuerdo" hidden aria-label="Recuerdo de la carta del 12/12" title="Recuerdo del 12/12">💌 Recuerdo 12/12</button>
       <button class="glass-btn" id="btn-letter" hidden>✉ Carta</button>
       <button class="glass-btn" id="btn-replay" hidden aria-label="Volver a empezar">↻</button>
     </div>
@@ -237,6 +240,7 @@
 
 <script src="regalo-escena.js"></script>
 <script src="variedad.js"></script>
+<script src="regalo-extras.js"></script>
 <script>
 window.__INTRO_CONFIG = {
   storageKey: 'intro_regalo_visto',
@@ -244,6 +248,7 @@ window.__INTRO_CONFIG = {
   final: true,
   onDone: function () { var E = window.__EXP; if (E && E.afterIntro) { try { E.afterIntro(); } catch (e) {} } }
 };
+window.__INTRO_PRELUDE = function () { return window.RegaloExtras ? window.RegaloExtras.prelude() : null; };
 </script>
 <script src="intro.js"></script>
 

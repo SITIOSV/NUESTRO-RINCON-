@@ -10,7 +10,11 @@
     'Tú y yo, para siempre', 'Mi día empieza en ti', 'Eres mi sueño hecho realidad', 'Cada día contigo es un regalo', 'No hay nadie como tú, Mey',
     'Gracias por tanto amor, Meyby', 'Te amo hasta el infinito, Bellalí', 'Eres mi persona favorita', 'Mi amor por ti no tiene final', 'Me haces mejor, bebé',
     'Hoy me acuerdo de lo mucho que te amo', 'Tu sonrisa es mi paz', 'Eres mi mundo entero', 'Te amo en todos mis idiomas', 'Donde tú estés, ahí quiero estar',
-    'Mi corazón late por ti', 'Eres mi casualidad más bonita', 'Te amo, hoy y siempre, bebé'
+    'Mi corazón late por ti', 'Eres mi casualidad más bonita', 'Te amo, hoy y siempre, bebé',
+    'Eres mi aurora de cada mañana', 'Contigo hasta el último atardecer', 'Mi lugar seguro eres tú', 'Te elegiría en cada vida',
+    'Eres la calma de mi tormenta', 'Mi cielo tiene tu nombre', 'Brillas más que todas las estrellas', 'Gracias por quedarte, mi amor',
+    'Eres mi sueño despierto', 'Cada latido dice tu nombre', 'No cambio nada de lo nuestro', 'Mi futura esposa, mi todo',
+    'Te amo en este día y en los que faltan', 'Mi corazón te reconoce siempre'
   ];
   // 20 escenas: movimiento + colores [pétalo, pétalo2, brillo, fondo1, fondo2]
   const ESCENAS = [
@@ -23,11 +27,17 @@
     { k: 'nieve', c: ['#ffffff', '#e6f0ff', '#cfe0ff', '#0b1630', '#04081a'] }, { k: 'nieve', c: ['#ffe0ec', '#ffffff', '#ffc2d9', '#2b0c1c', '#12050c'] },
     { k: 'globos', c: ['#ff5d8f', '#ffb347', '#7bdff2', '#2c0b1e', '#10040b'] }, { k: 'globos', c: ['#b388ff', '#ff8ac1', '#fff1a8', '#1c0b30', '#0a0418'] },
     { k: 'luciernagas', c: ['#e8ff6b', '#f4ffb0', '#ffffff', '#0a1f10', '#030a05'] }, { k: 'luciernagas', c: ['#ffb36b', '#ffd9a8', '#fff3e0', '#2a1405', '#0f0702'] },
-    { k: 'estrellas', c: ['#ffe066', '#fff3b0', '#ffffff', '#0b0f2e', '#03051a'] }, { k: 'estrellas', c: ['#ff9ecb', '#ffd6ec', '#ffffff', '#240a2e', '#0d0416'] }
+    { k: 'estrellas', c: ['#ffe066', '#fff3b0', '#ffffff', '#0b0f2e', '#03051a'] }, { k: 'estrellas', c: ['#ff9ecb', '#ffd6ec', '#ffffff', '#240a2e', '#0d0416'] },
+    // ---- NUEVAS ESCENAS (se suman a las 20 anteriores) ----
+    { k: 'orbes', c: ['#7bffd4', '#b9ffe9', '#ffffff', '#04241c', '#020d0a'] }, { k: 'orbes', c: ['#9fc6ff', '#cfe0ff', '#ffffff', '#061a33', '#030a16'] },
+    { k: 'plumas', c: ['#fff6e8', '#ffe0b8', '#ffc78a', '#2a1405', '#0f0702'] }, { k: 'plumas', c: ['#ffe8f2', '#ffc2d9', '#ffffff', '#2b0c1c', '#12050c'] },
+    { k: 'destellos', c: ['#ffe066', '#fff3b0', '#ffffff', '#2a1a05', '#0f0802'] }, { k: 'destellos', c: ['#c7a0ff', '#e6d3ff', '#ffffff', '#1a0b2e', '#0a0516'] },
+    { k: 'escarcha', c: ['#dff3ff', '#ffffff', '#b9e0ff', '#071c33', '#030b16'] }, { k: 'luces', c: ['#ff9ecb', '#ffd6ec', '#ffffff', '#240a2e', '#0d0416'] },
+    { k: 'plumas', c: ['#d8ffcf', '#efffe8', '#9ff0b0', '#08210a', '#030d05'] }, { k: 'orbes', c: ['#ffb36b', '#ffd9a8', '#fff3e0', '#2a1405', '#0f0702'] }
   ];
   const DAY = 86400000, START = Date.UTC(2026, 10, 11);
   const idx = (utc) => Math.max(0, Math.round((utc - START) / DAY));
-  function elegir(utc) { const n = idx(utc); return { texto: TEXTOS[(n * 13 + 5) % 40], escena: ESCENAS[(n * 7 + Math.floor(n / 40)) % 20], n }; }
+  function elegir(utc) { const n = idx(utc); return { texto: TEXTOS[(n * 13 + 5) % TEXTOS.length], escena: ESCENAS[(n * 7 + Math.floor(n / TEXTOS.length)) % ESCENAS.length], n }; }
 
   function flowerSVG(c) {
     const p = c[0], p2 = c[1], ctr = c[2], leaf = '#2f8f55';
@@ -42,7 +52,7 @@
     const fit = () => { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }; fit();
     const c = esc.c, k = esc.k, N = RM ? 14 : (k === 'chispas' || k === 'estrellas' ? 70 : 46), P = [];
     const rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Math.random() * a.length)];
-    const rise = k === 'corazones' || k === 'burbujas' || k === 'globos' || k === 'mariposas' || k === 'luciernagas';
+    const rise = k === 'corazones' || k === 'burbujas' || k === 'globos' || k === 'mariposas' || k === 'luciernagas' || k === 'orbes' || k === 'luces';
     const mk = (init) => ({ x: rnd(0, W), y: init ? rnd(0, H) : (rise ? H + 30 : -30), s: rnd(6, k === 'globos' ? 26 : 16), v: rnd(.4, 1.6), a: rnd(0, 6.28), w: rnd(.5, 2), col: pick([c[0], c[1], c[2]]), t: rnd(0, 6.28) });
     for (let i = 0; i < N; i++) P.push(mk(true));
     let raf = 0, alive = true;
@@ -64,6 +74,11 @@
         else if (k === 'globos') { ctx.globalAlpha = .85; ctx.beginPath(); ctx.ellipse(0, 0, p.s * .8, p.s, 0, 0, 6.28); ctx.fill(); ctx.globalAlpha = .5; ctx.beginPath(); ctx.moveTo(0, p.s); ctx.lineTo(Math.sin(p.t) * 4, p.s * 2.6); ctx.stroke(); }
         else if (k === 'luciernagas') { ctx.globalAlpha = .3 + .7 * Math.abs(Math.sin(p.t * 1.5)); ctx.shadowColor = p.col; ctx.shadowBlur = 14; ctx.beginPath(); ctx.arc(0, 0, p.s * .3, 0, 6.28); ctx.fill(); }
         else if (k === 'estrellas') { ctx.globalAlpha = .4 + .6 * Math.abs(Math.sin(p.t * 2)); ctx.rotate(p.a * .3); star(0, 0, p.s * .6); }
+        else if (k === 'orbes') { ctx.globalAlpha = .35 + .45 * Math.abs(Math.sin(p.t)); ctx.shadowColor = p.col; ctx.shadowBlur = 18; const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, p.s); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.35, p.col); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, p.s, 0, 6.28); ctx.fill(); }
+        else if (k === 'plumas') { ctx.globalAlpha = .85; ctx.rotate(p.a * .5); ctx.beginPath(); ctx.ellipse(0, 0, p.s * .35, p.s * .95, 0, 0, 6.28); ctx.fill(); ctx.globalAlpha = .6; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.moveTo(0, -p.s * .8); ctx.lineTo(0, p.s * .8); ctx.stroke(); }
+        else if (k === 'destellos') { ctx.globalAlpha = .5 + .5 * Math.abs(Math.sin(p.t * 2)); ctx.shadowColor = p.col; ctx.shadowBlur = 16; star(0, 0, p.s * .7); }
+        else if (k === 'escarcha') { ctx.globalAlpha = .5 + .5 * Math.abs(Math.sin(p.t * 1.6)); ctx.rotate(p.a * .2); ctx.lineWidth = 1.4; for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(-Math.cos(a) * p.s * .8, -Math.sin(a) * p.s * .8); ctx.lineTo(Math.cos(a) * p.s * .8, Math.sin(a) * p.s * .8); ctx.stroke(); } }
+        else if (k === 'luces') { ctx.globalAlpha = .3 + .7 * Math.abs(Math.sin(p.t * 2.2)); ctx.shadowColor = p.col; ctx.shadowBlur = 12; ctx.beginPath(); ctx.arc(0, 0, p.s * .18, 0, 6.28); ctx.fill(); }
         ctx.restore();
       }
       raf = requestAnimationFrame(frame);

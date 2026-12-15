@@ -43,8 +43,9 @@
   const startUTC = () => (EXP() ? EXP().START_UTC : Date.UTC(2026, 10, 11));
   const lastUTC = () => (EXP() ? EXP().LAST_UTC : Date.UTC(2026, 11, 12));
   const todayUTC = () => (EXP() ? EXP().todayES() : fallbackToday());
-  /* ¿Hoy corresponde a la carta final (12/12 o posterior)? */
-  const isSpecialDay = () => todayUTC() >= lastUTC();
+  /* ¿Hoy es el día de la sorpresa (12/12)? Después de ese día la carta queda como recuerdo. */
+  const isSpecialDay = () => todayUTC() === lastUTC();
+  const isAfterSpecial = () => todayUTC() > lastUTC();
 
   /* ---------------------------------------------------------------------
      Estado del 12 (en memoria: se conserva si se pierde la conexión)
@@ -352,6 +353,7 @@
     const paper = $('r12-paper'); paper.innerHTML = '';
     const bl = document.createElement('div'); bl.className = 'r12-bloom'; bl.setAttribute('aria-hidden', 'true');
     bl.innerHTML = ROSE_HEAD.replace(/rg(\d)/g, 'hA$1') + ROSE_HEAD.replace(/rg(\d)/g, 'hB$1'); paper.appendChild(bl);
+    if (isAfterSpecial()) { const mb = document.createElement('div'); mb.className = 'r12-memory'; mb.textContent = 'Recuerdo del 12 de diciembre'; paper.appendChild(mb); }
     const h = document.createElement('h2'); h.className = 'r12-title'; h.textContent = data.titulo || 'Quizá...'; paper.appendChild(h);
     const ps = data.parrafos || [];
     ps.forEach((txt, i) => {
@@ -420,12 +422,25 @@
 
   async function loadCarta() {
     if (cartaCache) return cartaCache;
-    const j = await api('GET', { action: 'carta' });
-    if (!j || j.ok !== true) { const e = new Error('formato'); e.code = 'json'; throw e; }
-    if (j.habilitado_12 !== true) { const e = new Error('bloqueado'); e.code = 'bloqueado'; throw e; }
-    if (!Array.isArray(j.parrafos) || !j.parrafos.length) { const e = new Error('vacio'); e.code = 'json'; throw e; }
-    cartaCache = { titulo: String(j.titulo || ''), parrafos: j.parrafos.map(String), cierre: String(j.cierre || '') };
-    return cartaCache;
+    try {
+      const j = await api('GET', { action: 'carta' });
+      if (j && j.ok === true && j.habilitado_12 !== false && Array.isArray(j.parrafos) && j.parrafos.length) {
+        cartaCache = { titulo: String(j.titulo || ''), parrafos: j.parrafos.map(String), cierre: String(j.cierre || '') };
+        return cartaCache;
+      }
+    } catch (e) {
+      if (!isAfterSpecial()) throw e;
+    }
+    // Recuerdo: si el servidor ya la cerró, usamos el texto guardado en la página.
+    const E = EXP();
+    if (isAfterSpecial() && E && E.carta12) {
+      const m = E.carta12();
+      if (m && m.parrafos && m.parrafos.length) {
+        cartaCache = { titulo: String(m.titulo || 'Recuerdo del 12/12'), parrafos: m.parrafos.map(String), cierre: String(m.cierre || '') };
+        return cartaCache;
+      }
+    }
+    const e = new Error('bloqueado'); e.code = 'bloqueado'; throw e;
   }
 
   async function openStage() {
@@ -435,6 +450,8 @@
     lastFocus = document.activeElement;
     const again = openedOnce && !!cartaCache;
     st.classList.toggle('again', again);
+    st.classList.toggle('memory', isAfterSpecial());
+    st.setAttribute('aria-label', isAfterSpecial() ? 'Recuerdo de la carta del 12 de diciembre' : 'Carta del 12 de diciembre');
     st.classList.add('on'); st.setAttribute('aria-hidden', 'false');
     $('r12-paper').innerHTML = '';
     startParticles();
@@ -475,7 +492,7 @@
     },
     /* Se llama al intentar abrir la carta del último día. true = ya lo gestiono yo. */
     openSpecial() {
-      if (S.habilitado !== true) { toast(S.mensaje || LOCK_TEXT); if (isSpecialDay()) showLock(); return true; }
+      if (!isAfterSpecial() && S.habilitado !== true) { toast(S.mensaje || LOCK_TEXT); if (isSpecialDay()) showLock(); return true; }
       openStage(); return true;
     },
     onAdminOpen(isHist) {

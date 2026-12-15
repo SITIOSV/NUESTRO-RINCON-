@@ -1,0 +1,236 @@
+/* =====================================================================
+   NUESTRO RINCÓN · EXTRAS DEL REGALO
+   ---------------------------------------------------------------------
+   Capa nueva (no reemplaza nada de lo anterior):
+   · temas de color diarios (el vino clásico sigue siendo uno de ellos)
+   · aurora de fondo animada
+   · partículas ambientales (pétalos, luces, estrellas…)
+   · nuevos inicios: preludio cinematográfico antes del calendario
+   ===================================================================== */
+
+/* ---------- variables que inyecta regalo-extras.js ---------- */
+:root {
+  --rk-accent: var(--gold-light, #f7e29c);
+  --rk-accent-2: #ff7aa8;
+  --rk-glow: rgba(255, 120, 160, .55);
+  --rk-bg-1: #190611;
+  --rk-bg-2: #09050a;
+  --rk-a: rgba(128, 0, 32, .82);
+  --rk-b: rgba(255, 182, 193, .11);
+  --rk-c: rgba(212, 175, 55, .08);
+}
+
+/* ---------- fondo del tema (encima del original, sin borrarlo) ---------- */
+#bg-atmosphere {
+  background:
+    radial-gradient(circle at 50% 38%, var(--rk-a) 0%, rgba(70, 5, 24, .22) 45%, transparent 70%),
+    radial-gradient(circle at 80% 18%, var(--rk-b) 0%, transparent 45%),
+    radial-gradient(circle at 20% 75%, var(--rk-c) 0%, transparent 50%),
+    linear-gradient(180deg, var(--rk-bg-2) 0%, var(--rk-bg-1) 50%, var(--rk-bg-2) 100%);
+  transition: background 1.2s ease;
+}
+
+/* ---------- aurora: manchas de color en movimiento ---------- */
+#rk-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: .9;
+  mix-blend-mode: screen;
+}
+#rk-aurora i {
+  position: absolute;
+  display: block;
+  width: 62vmax;
+  height: 62vmax;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: .34;
+  background: radial-gradient(circle at 45% 45%, var(--rk-accent-2) 0%, transparent 65%);
+  animation: rkAurora 18s ease-in-out infinite alternate;
+}
+#rk-aurora i:nth-child(1) { left: -18vmax; top: -22vmax; animation-duration: 21s; }
+#rk-aurora i:nth-child(2) { right: -22vmax; top: 8vmax; background: radial-gradient(circle at 55% 45%, var(--rk-accent) 0%, transparent 62%); animation-duration: 17s; animation-delay: -6s; }
+#rk-aurora i:nth-child(3) { left: 18vmax; bottom: -30vmax; background: radial-gradient(circle at 50% 50%, var(--rk-accent-2) 0%, transparent 68%); animation-duration: 24s; animation-delay: -11s; }
+@keyframes rkAurora {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(6vmax, -4vmax, 0) scale(1.18); }
+  100% { transform: translate3d(-5vmax, 5vmax, 0) scale(1.06); }
+}
+
+/* ---------- partículas ambientales ---------- */
+#rk-particles {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* ---------- acentos de la barra y pistas ---------- */
+.top-bar .glass-btn {
+  color: var(--rk-accent);
+  border-color: var(--rk-accent);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .45), inset 0 0 12px var(--rk-c);
+  transition: color .45s ease, border-color .45s ease, transform .35s ease, background .35s ease;
+}
+.top-bar .glass-btn:hover { background: rgba(30, 8, 22, .78); box-shadow: 0 8px 26px rgba(0, 0, 0, .5), 0 0 18px var(--rk-glow); }
+#hint { color: var(--rk-accent); text-shadow: 0 0 14px var(--rk-glow); }
+#lock12 .lk-msg { color: var(--rk-accent); }
+#intro-cal .cal-sheet { border-color: var(--rk-accent); }
+#intro-cal .cal-cell.past { background: linear-gradient(180deg, color-mix(in srgb, var(--rk-accent) 34%, transparent), rgba(122, 10, 42, .55)); }
+#intro-cal .cal-cell.target { box-shadow: 0 0 0 calc(var(--cell) * .03) var(--rk-accent), 0 0 calc(var(--cell) * .6) var(--rk-glow), 0 calc(var(--cell) * .2) calc(var(--cell) * .4) rgba(0, 0, 0, .6); }
+
+/* Botón de tema: un toque para cambiar de color sin perder el modo automático */
+#btn-tema { padding: .55rem .8rem; }
+
+@media (max-width: 560px) {
+  .top-controls { flex-wrap: wrap; justify-content: flex-end; gap: .4rem; max-width: 100%; }
+  .glass-btn { font-size: .68rem; padding: .5rem .68rem; letter-spacing: .04em; min-height: 40px; }
+  #btn-recuerdo { font-size: .64rem; }
+}
+
+/* Etiqueta de recuerdo en la carta del 12/12 */
+.r12-memory {
+  display: inline-block;
+  margin: 0 auto 1rem;
+  padding: .32rem .9rem;
+  border: 1px solid var(--gold, #d4af37);
+  border-radius: 999px;
+  color: var(--gold-light, #f7e29c);
+  font: 600 .62rem/1 'Montserrat', sans-serif;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  background: rgba(20, 5, 12, .55);
+}
+
+/* ================== NUEVOS INICIOS · PRELUDIO ================== */
+#rk-prelude {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 42%, var(--rk-bg-1) 0%, var(--rk-bg-2) 70%),
+    linear-gradient(180deg, var(--rk-bg-2), var(--rk-bg-1));
+  transition: opacity .9s ease;
+}
+#rk-prelude.on { opacity: 1; }
+#rk-prelude.out { opacity: 0; }
+
+.rk-pre-core {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(58vmin, 420px);
+  height: min(58vmin, 420px);
+  margin: calc(min(58vmin, 420px) / -2) 0 0 calc(min(58vmin, 420px) / -2);
+  border-radius: 50%;
+  filter: blur(26px);
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, #fff 0%, var(--rk-accent) 30%, var(--rk-accent-2) 60%, transparent 74%);
+  animation: rkCore 3.4s ease-out forwards;
+}
+@keyframes rkCore {
+  0%   { opacity: 0; transform: scale(.18); }
+  35%  { opacity: .95; transform: scale(.92); }
+  70%  { opacity: .5; transform: scale(1.08); }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+
+.rk-pre-halo {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(84vmin, 620px);
+  height: min(84vmin, 620px);
+  margin: calc(min(84vmin, 620px) / -2) 0 0 calc(min(84vmin, 620px) / -2);
+  border-radius: 50%;
+  border: 1px solid var(--rk-accent);
+  opacity: 0;
+  box-shadow: 0 0 40px var(--rk-glow), inset 0 0 40px var(--rk-glow);
+  animation: rkHalo 3s ease-out .35s forwards;
+}
+@keyframes rkHalo {
+  0%   { opacity: 0; transform: scale(.35); }
+  40%  { opacity: .75; }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+
+.rk-pre-parts { position: absolute; inset: 0; pointer-events: none; }
+.rk-pre-parts i {
+  position: absolute;
+  left: var(--x, 50%);
+  top: -8%;
+  width: var(--s, 8px);
+  height: calc(var(--s, 8px) * 1.4);
+  opacity: 0;
+  background: var(--rk-accent-2);
+  animation: rkFall var(--d, 4s) linear var(--dl, 0s) forwards;
+}
+.v-petalos .rk-pre-parts i { border-radius: 50% 0 50% 0; background: linear-gradient(135deg, #fff, var(--rk-accent-2)); }
+.v-plumas .rk-pre-parts i { border-radius: 50%; width: calc(var(--s, 8px) * .5); height: var(--s, 8px); background: linear-gradient(180deg, #fff, var(--rk-accent)); }
+.v-estrellas .rk-pre-parts i {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 12px var(--rk-accent), 0 0 24px var(--rk-accent-2);
+  animation: rkTwinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite alternate;
+}
+.v-amanecer .rk-pre-parts i {
+  width: var(--s, 8px); height: var(--s, 8px); border-radius: 50%;
+  background: radial-gradient(circle, #fff, var(--rk-accent-2));
+  filter: blur(.5px);
+  animation: rkRise var(--d, 4s) ease-out var(--dl, 0s) forwards;
+}
+@keyframes rkFall {
+  0%   { opacity: 0; transform: translate3d(0, -4vh, 0) rotate(0); }
+  12%  { opacity: .9; }
+  100% { opacity: 0; transform: translate3d(var(--drift, 6vw), 112vh, 0) rotate(var(--rot, 320deg)); }
+}
+@keyframes rkRise {
+  0%   { opacity: 0; transform: translate3d(0, 24vh, 0) scale(.5); }
+  20%  { opacity: .95; }
+  100% { opacity: 0; transform: translate3d(var(--drift, 4vw), -70vh, 0) scale(1.4); }
+}
+@keyframes rkTwinkle {
+  0%   { opacity: .15; transform: scale(.7); }
+  100% { opacity: 1; transform: scale(1.7); }
+}
+
+.rk-pre-txt {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 0 1.2rem;
+  opacity: 0;
+  transform: translateY(16px);
+  animation: rkTxt 1.4s ease .55s forwards;
+}
+.rk-pre-txt b {
+  display: block;
+  color: #fff;
+  font-family: var(--font-script, 'Great Vibes', cursive);
+  font-size: clamp(2.6rem, 11vw, 4.8rem);
+  font-weight: 400;
+  line-height: 1.05;
+  text-shadow: 0 0 26px var(--rk-glow), 0 6px 30px rgba(0, 0, 0, .7);
+}
+.rk-pre-txt small {
+  display: block;
+  margin-top: .9rem;
+  color: var(--rk-accent);
+  font: 600 .68rem 'Montserrat', sans-serif;
+  letter-spacing: .28em;
+  text-transform: uppercase;
+  opacity: .9;
+}
+@keyframes rkTxt { to { opacity: 1; transform: none; } }
+
+/* En movimiento reducido: sin preludio ni partículas (lo decide el JS) */
+@media (prefers-reduced-motion: reduce) {
+  #rk-aurora i { animation: none; }
+}
