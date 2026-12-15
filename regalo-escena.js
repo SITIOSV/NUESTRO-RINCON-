@@ -1325,6 +1325,11 @@
     typingTimer = setTimeout(step, reduceMotion ? 1 : 900);
   }
 
+  // Una carta diaria abierta por ella queda registrada en el servidor (el admin la ve como «abierta»)
+  function reportRead(i, byAdmin) {
+    if (byAdmin || i <= SPECIAL_IDX || !DAILY[i]) return;
+    const R = window.Romance12; if (R && R.marcarLeida) R.marcarLeida(ymdOf(i));
+  }
   let dailyBusy = false;
   function openLetter() {
     if (state !== 'open') return;
@@ -1339,6 +1344,7 @@
   }
   function openLetterNow() {
     if (state !== 'open') return;
+    reportRead(activeIdx, false);
     if (activeIdx === SPECIAL_IDX && window.Romance12 && window.Romance12.openSpecial()) return; // carta 12/12 (recuerdo): la gestiona el módulo nuevo
     state = 'letter';
     hideHint();
@@ -1473,11 +1479,13 @@
     renderCalendar(); renderAdminPreview();
   });
   // Muestra la carta del día elegido (lo que antes hacía directamente el botón "Ver carta")
-  async function showCarta(idx) {
+  async function showCarta(idx, modo) {
+    const byAdmin = (modo || panelMode) !== 'history';   // desde el historial lee ella; desde el panel de administrador, no cuenta
     closeAdmin();
     previewing = idx !== idxFor(todayES());
     if (idx > SPECIAL_IDX && !DAILY[idx]) { try { await loadDaily(idx); } catch (e) {} }   // carta diaria: primero se trae del servidor
     if (activeIdx !== idx || idx > SPECIAL_IDX) applyMessage(idx);
+    reportRead(idx, byAdmin);
     if (idx === SPECIAL_IDX && window.Romance12 && window.Romance12.openSpecial()) return; // 12/12 (recuerdo)
     stage.classList.add('visible');
     stage.setAttribute('aria-hidden', 'false');
@@ -1519,7 +1527,7 @@
   setInterval(updateHistoryBtn, 60000);
   document.addEventListener('visibilitychange', updateHistoryBtn);
   btnHistory.addEventListener('click', () => openAdmin('history'));
-  if (btnRecuerdo) btnRecuerdo.addEventListener('click', () => showCarta(SPECIAL_IDX));   // la carta del 12/12, como recuerdo
+  if (btnRecuerdo) btnRecuerdo.addEventListener('click', () => showCarta(SPECIAL_IDX, 'history'));   // la carta del 12/12, como recuerdo
 
   /* ---- Generar imagen de la carta ---- */
   const wrapLines = (c, text, maxW) => {

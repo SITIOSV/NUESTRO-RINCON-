@@ -511,9 +511,9 @@ function mapaResolver_(d) {
 
 var ACCIONES_HUB_ADMIN = { foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
   fecha_guardar: 1, fecha_borrar: 1, correos_guardar: 1, correos_leer: 1, correo_prueba: 1, recordatorios_activar: 1,
-  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
+  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, lecturas_listar: 1, carta_bloqueo: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
   meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1 };
-var ACCIONES_HUB_PUBLICAS = { fav: 1, correo_set: 1, pend_nota: 1, pend_foto: 1, meta_toggle: 1, capsula_crear: 1 };
+var ACCIONES_HUB_PUBLICAS = { carta_leida: 1, fav: 1, correo_set: 1, pend_nota: 1, pend_foto: 1, meta_toggle: 1, capsula_crear: 1 };
 
 /** Devuelve la respuesta si la acción es del hub; null si no lo es. */
 function hubPost_(accion, d) {
@@ -521,6 +521,7 @@ function hubPost_(accion, d) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) return { ok: false, error: 'ocupado' };
   try {
+    if (accion === 'carta_leida') return cartaLeida_(d);
     if (accion === 'fav') return favorito_(d);
     if (accion === 'correo_set') return correoSet_(d);
     if (accion === 'pend_nota' || accion === 'pend_foto') return pendienteNuevo_(accion, d);
@@ -542,6 +543,8 @@ function hubPost_(accion, d) {
     else if (accion === 'carta_guardar') r = cartaGuardar_(d);
     else if (accion === 'carta_leer') r = cartaLeer_(d);
     else if (accion === 'cartas_importar') r = cartasImportar_(d);
+    else if (accion === 'lecturas_listar') return lecturasListar_();
+    else if (accion === 'carta_bloqueo') r = cartaBloqueo_(d);
     else if (accion === 'pend_listar') r = pendListar_();
     else if (accion === 'pend_aprobar') r = pendAprobar_(d);
     else if (accion === 'pend_rechazar') r = pendRechazar_(d);
@@ -686,9 +689,9 @@ function rangoCartas_() {
   return { inicio: a || CARTAS_INICIO, fin: b || CARTAS_FIN };
 }
 function cartasDias_() {
-  var hoy = hoy_(), out = [], rg = rangoCartas_();
+  var hoy = hoy_(), out = [], rg = rangoCartas_(), bl = cartasBloqueadas_();
   filas_(HOJA_CARTAS).forEach(function (r) {
-    if (r[0] && r[0] <= hoy && fechaOk_(r[0]) && String(r[2]).trim()) out.push({ fecha: r[0], titulo: r[1] });
+    if (r[0] && r[0] <= hoy && fechaOk_(r[0]) && String(r[2]).trim() && bl.indexOf(String(r[0])) < 0) out.push({ fecha: r[0], titulo: r[1] });
   });
   return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, disponibles: out };
 }
@@ -696,12 +699,58 @@ function cartaDia_(fecha) {
   if (!fechaOk_(fecha) || fecha < CARTAS_MIN || fecha > CARTAS_MAX) return { ok: false, error: 'fecha' };
   var hoy = hoy_();
   if (fecha > hoy) return { ok: true, bloqueada: true, fecha: fecha, hoy: hoy };
+  if (cartasBloqueadas_().indexOf(fecha) >= 0) return { ok: true, bloqueada: true, manual: true, fecha: fecha, hoy: hoy };   // bloqueada a mano desde el admin
   var f = filas_(HOJA_CARTAS);
   for (var i = 0; i < f.length; i++) if (f[i][0] === fecha) {
     if (!String(f[i][2]).trim()) return { ok: true, vacia: true, fecha: fecha, hoy: hoy };
     return { ok: true, fecha: fecha, hoy: hoy, titulo: f[i][1], texto: f[i][2] };
   }
   return { ok: true, vacia: true, fecha: fecha, hoy: hoy };
+}
+/* ---------- LECTURAS: cuándo abrió ella cada carta diaria (la ve el administrador) ---------- */
+var HOJA_LECT = 'LECTURAS', CAB_LECT = ['fecha', 'primera', 'ultima', 'veces'];
+/** Fechas de cartas bloqueadas a mano por el administrador (clave cartas_bloqueadas en CONFIGURACION). */
+function cartasBloqueadas_() {
+  return String(leerConfig_().cartas_bloqueadas || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return fechaOk_(x); });
+}
+/** carta_leida (pública): la llaman la sección Cartas y regalo.html cuando ella abre una carta ya disponible. */
+function cartaLeida_(d) {
+  var fecha = texto_(d.fecha, 10);
+  if (!fechaOk_(fecha) || fecha < CARTAS_MIN || fecha > hoy_()) return { ok: false, error: 'fecha' };
+  if (!limitar_('leida_' + fecha, 40, 3600)) return { ok: true };
+  var escrita = false;
+  filas_(HOJA_CARTAS).forEach(function (r) { if (String(r[0]).trim() === fecha && String(r[2]).trim()) escrita = true; });
+  if (!escrita || cartasBloqueadas_().indexOf(fecha) >= 0) return { ok: false, error: 'datos' };
+  var sh = hojaAuto_(HOJA_LECT, CAB_LECT), v = sh.getDataRange().getValues(), ahora = marca_();
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][0]).trim() === fecha) { sh.getRange(i + 1, 2, 1, 3).setValues([[String(v[i][1]), ahora, (Number(v[i][3]) || 0) + 1]]); return { ok: true }; }
+  }
+  sh.appendRow([fecha, ahora, ahora, 1]);
+  return { ok: true };
+}
+/** lecturas_listar (admin): el calendario de cartas con lo que ella ya abrió. */
+function lecturasListar_() {
+  var hoy = hoy_(), rg = rangoCartas_(), bl = cartasBloqueadas_(), lec = {}, out = [];
+  filasAuto_(HOJA_LECT, CAB_LECT).forEach(function (r) {
+    var f = String(r[0]).trim();
+    if (fechaOk_(f)) lec[f] = { primera: String(r[1]), ultima: String(r[2]), veces: Number(r[3]) || 0 };
+  });
+  filas_(HOJA_CARTAS).forEach(function (r) {
+    var f = String(r[0]).trim(); if (!fechaOk_(f)) return;
+    var l = lec[f];
+    out.push({ fecha: f, titulo: String(r[1] || ''), escrita: !!String(r[2]).trim(), bloqueada: bl.indexOf(f) >= 0, futura: f > hoy,
+      leida: !!l, veces: l ? l.veces : 0, primera: l ? l.primera : '', ultima: l ? l.ultima : '' });
+  });
+  return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, cartas: out };
+}
+/** carta_bloqueo (admin): bloquea o habilita una carta concreta. */
+function cartaBloqueo_(d) {
+  var fecha = texto_(d.fecha, 10);
+  if (!fechaOk_(fecha)) return { ok: false, error: 'fecha' };
+  var lista = cartasBloqueadas_().filter(function (x) { return x !== fecha; });
+  if (d.bloquear === true) lista.push(fecha);
+  escribirConfig_('cartas_bloqueadas', lista.join(','));
+  return { ok: true };
 }
 function cartaGuardar_(d) {
   var fecha = texto_(d.fecha, 10);

@@ -475,6 +475,14 @@
      CARTAS DIARIAS (del 13/12 en adelante): el texto de cada día llega del servidor
      (el de un día futuro NUNCA sale de allí). Comparte caché con la sección «Cartas».
   ===================================================================== */
+  /* Avisa al servidor de que ELLA abrió la carta (así el administrador la ve como «abierta»).
+     No cuenta si hay una sesión de administrador (que no sea ella) abierta en este navegador. */
+  function marcarLeida(fecha) {
+    try {
+      if (sessionStorage.getItem('hb_admin') === '1' && sessionStorage.getItem('hb_rol') !== 'ella') return;
+    } catch (e) {}
+    api('POST', null, { action: 'carta_leida', fecha }).catch(() => {});
+  }
   async function fetchDaily(fecha) {
     const KEY = 'hub_cartas';
     try {
@@ -515,6 +523,7 @@
       toast(S.mensaje || LOCK_TEXT); showLock(); return true;
     },
     fetchDaily,
+    marcarLeida,
     onAdminOpen(isHist) {
       const box = $('r12-box'); if (!box) return;
       box.hidden = !!isHist;
