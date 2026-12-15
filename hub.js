@@ -67,8 +67,50 @@
   const BUSY_TXT = { admin_entrar: 'Verificando la clave…', correo_set: 'Guardando tu correo…', correos_leer: 'Leyendo los correos…', correos_guardar: 'Guardando correos…', correo_prueba: 'Enviando el correo de prueba…', ella_admin_leer: 'Leyendo…', mapa_resolver: 'Leyendo el enlace de Google Maps…', sorpresa_set: 'Cambiando la sorpresa del 12…', ella_admin_set: 'Guardando…', recordatorios_activar: 'Activando los avisos diarios…', config_guardar: 'Guardando…', foto_subir: 'Subiendo la foto… no cierres la página', foto_guardar: 'Guardando la foto…', foto_borrar: 'Borrando la foto…', foto_drive_admin: 'Cargando la foto…', lugar_guardar: 'Guardando el lugar…', lugar_borrar: 'Borrando el lugar…', categoria_agregar: 'Agregando la categoría…', fecha_guardar: 'Guardando la fecha…', fecha_borrar: 'Borrando la fecha…', carta_leer: 'Abriendo la carta…', carta_guardar: 'Guardando la carta…', cartas_importar: 'Importando cartas…', carta_dia: 'Abriendo tu carta…', pend_listar: 'Buscando pendientes…', pend_aprobar: 'Aprobando…', pend_rechazar: 'Rechazando…', pend_nota: 'Enviando tu recuerdo…', pend_foto: 'Enviando tu foto…', bloqueo_set: 'Aplicando el bloqueo…', start_site: 'Reactivando el sitio…', stop_site: 'Bloqueando el sitio…', estado: 'Leyendo el estado…', sistema_estado: 'Revisando el sistema…', sistema_reparar: 'Reparando datos…', carta_correo_prueba: 'Enviando la prueba…', meta_guardar: 'Guardando la meta…', meta_borrar: 'Borrando…', capsula_borrar: 'Borrando…', cancion_guardar: 'Guardando la canción…', cancion_borrar: 'Borrando…', aniv_guardar: 'Guardando…' };
   const QUIET = { fav: 1, foto_drive: 1, meta_toggle: 1 };            // se pintan al instante o van en segundo plano
   const BUSY_GET = { carta_dia: 1 };                  // lecturas que sí inicia el usuario con un clic
+  /* ---- Firebase (plan gratis): cartas rápidas y "visto". Cualquier fallo cae a Apps Script, como siempre. ---- */
+  const FBC = window.NR_FIREBASE_CONFIG || null;
+  const FS = FBC && FBC.projectId && FBC.apiKey && !/TU_/.test(FBC.apiKey) ? 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(FBC.projectId) + '/databases/(default)/documents' : '';
+  const fsUnwrap = (v) => {
+    if (!v) return null;
+    if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return Number(v.integerValue); if ('booleanValue' in v) return v.booleanValue;
+    if ('arrayValue' in v) return (v.arrayValue.values || []).map(fsUnwrap);
+    if ('mapValue' in v) { const o = {}, f = v.mapValue.fields || {}; Object.keys(f).forEach((k) => { o[k] = fsUnwrap(f[k]); }); return o; }
+    return null;
+  };
+  async function fsGet(path) {
+    const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const r = await fetch(FS + '/' + path + '?key=' + encodeURIComponent(FBC.apiKey), { signal: ctrl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!r.ok) return null;
+      const j = await r.json(), o = {}, f = j.fields || {}; Object.keys(f).forEach((k) => { o[k] = fsUnwrap(f[k]); }); return o;
+    } catch (e) { return null; } finally { clearTimeout(to); }
+  }
+  async function fbCartasDias() {
+    const x = await fsGet('indice/cartas'), hoy = todayStr();
+    if (!x || x.dia !== hoy || !Array.isArray(x.disponibles)) return null;   // índice de otro día: mejor preguntar a Apps Script
+    return { ok: true, hoy, inicio: x.inicio, fin: x.fin, disponibles: x.disponibles, bloqueadas: x.bloqueadas || [] };
+  }
+  async function fbCarta(fecha) {
+    if (!isDate(fecha) || fecha > todayStr()) return null;
+    const x = await fsGet('cartas/' + fecha);
+    return x && typeof x.texto === 'string' && x.texto.trim() ? { ok: true, fecha, hoy: todayStr(), titulo: x.titulo || '', texto: x.texto } : null;   // bloqueada/no escrita: responde Apps Script
+  }
+  async function fbVisto(fecha) {
+    if (!isDate(fecha)) return false;
+    try {
+      const r = await fetch(FS + '/lecturas/' + fecha + '/vistas?key=' + encodeURIComponent(FBC.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { t: { timestampValue: new Date().toISOString() } } }), credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true });
+      return r.ok;
+    } catch (e) { return false; }
+  }
   async function api(method, params, body, opt) {
     const act = (body && body.action) || (params && params.action) || '';
+    if (FS) {
+      try {
+        if (method === 'GET' && act === 'cartas_dias') { const j = await fbCartasDias(); if (j) return j; }
+        else if (method === 'GET' && act === 'carta_dia') { const j = await fbCarta(params.fecha); if (j) return j; }
+        else if (method === 'POST' && act === 'carta_leida') { if (await fbVisto(body.fecha)) return { ok: true }; }
+      } catch (e) { /* sigue con Apps Script */ }
+    }
     const wantBusy = opt && opt.busy === false ? false : (opt && typeof opt.busy === 'string') || (method === 'POST' ? !QUIET[act] : !!BUSY_GET[act]);
     const txt = (opt && typeof opt.busy === 'string') ? opt.busy : (BUSY_TXT[act] || 'Guardando…');
     if (wantBusy && window.HBusy) window.HBusy.on(txt);

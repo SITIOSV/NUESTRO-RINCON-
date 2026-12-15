@@ -75,7 +75,8 @@ function doGet(e) {
     if (accion === 'cartas_dias') return json_(cartasDias_());
     if (accion === 'carta_dia') return json_(cartaDia_(String(e.parameter.fecha || '')));
     if (accion === 'adviento') return json_(adviento_(false));
-    if (accion === 'adviento_dia') return json_(adviento_dia_(e.parameter.dia, false));
+    if (accion === 'resumen_anual') return json_(resumenAnual_(String(e.parameter.anio || '')));
+    if (accion === 'adviento_dia') return json_(adventoDia_(e.parameter.dia, false));
     if (accion === 'ir') return irAlSitio_();
     if (accion === 'capsula_abrir') return json_(capsulaAbrir_(String(e.parameter.id || '')));
     if (accion === 'aniv_carta') return json_(anivCarta_(e.parameter.n));
@@ -152,7 +153,7 @@ function cartaPublica_() {
 
 function cambiarEstado_(accion, clave) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) return { ok: false, error: 'ocupado' };
+  if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' };
   try {
     var no = autorizarAdmin_(accion, clave);     // acepta SITE_KEY (3457 por defecto), ADMIN_KEY o la clave de ella
     if (no) return no;
@@ -181,7 +182,7 @@ function aplicarSorpresa_(habilitar) {
  */
 function cambiarSitio_(accion, clave) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) return { ok: false, error: 'ocupado' };
+  if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' };
   try {
     var cache = CacheService.getScriptCache();
     var esperada = PropertiesService.getScriptProperties().getProperty('SITE_KEY') || '3457';
@@ -238,17 +239,26 @@ function hoja_(nombre) {
   return sh;
 }
 
+/** Sheets convierte "2026-05-03" en fecha real si la celda no es de texto: aquí se devuelve siempre como AAAA-MM-DD. */
+function valorCfg_(x) {
+  if (Object.prototype.toString.call(x) === '[object Date]' && !isNaN(x.getTime())) {
+    return Utilities.formatDate(x, libro_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  }
+  return x;
+}
 function leerConfig_() {
   var v = hoja_(HOJA_CONFIG).getDataRange().getValues(), o = {};
-  for (var i = 1; i < v.length; i++) { var k = String(v[i][0]).trim(); if (k) o[k] = v[i][1]; }
+  for (var i = 1; i < v.length; i++) { var k = String(v[i][0]).trim(); if (k) o[k] = valorCfg_(v[i][1]); }
   return o;
 }
 function escribirConfig_(clave, valor) {
   var sh = hoja_(HOJA_CONFIG), v = sh.getDataRange().getValues();
   for (var i = 1; i < v.length; i++) {
-    if (String(v[i][0]).trim() === clave) { sh.getRange(i + 1, 2).setValue(valor); return; }
+    if (String(v[i][0]).trim() === clave) { sh.getRange(i + 1, 2).setNumberFormat('@').setValue(valor); return; }   // texto: no convertir a fecha
   }
-  sh.appendRow([clave, valor]);
+  var nf = sh.getLastRow() + 1;
+  sh.getRange(nf, 2).setNumberFormat('@');
+  sh.getRange(nf, 1, 1, 2).setValues([[clave, valor]]);
 }
 function actualizarEvento_(estado, ahora) {
   var sh = hoja_(HOJA_EVENTOS), v = sh.getDataRange().getValues();
@@ -424,6 +434,12 @@ function hubPublico_() {
     aniversarios_correo: esVerdadero_(cfg.aniversarios_correo),
     correo_enlace: esVerdadero_(cfg.correo_enlace),
     habilitado_12: esVerdadero_(cfg.habilitado_12),
+    admin_libre: esVerdadero_(cfg.admin_libre),
+    libre_permisos: libreGrupos_(),
+    ella_permisos: ellaGrupos_(),
+    notif_ella: notifPublico_(cfg),
+    push: pushPublico_(cfg),
+    linea_aniv: cfg.linea_aniv === undefined || cfg.linea_aniv === '' ? true : esVerdadero_(cfg.linea_aniv),
     fn: funciones_(cfg),
     tema: ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce', 'rosa', 'lavanda', 'medianoche', 'atardecer', 'esmeralda', 'oceano'].indexOf(String(cfg.tema)) >= 0 ? String(cfg.tema) : 'auto',
     correo_tema: String(cfg.correo_tema || 'oscuro'),
@@ -441,9 +457,96 @@ function hubPublico_() {
 /** Valida la clave de administrador (ADMIN_KEY o SITE_KEY, por defecto 3457) con el mismo límite de intentos. */
 var ROL_ = 'yo';
 var SOLO_DUENO_ = { ella_admin_leer: 1, ella_admin_set: 1 };
+/** Acciones que SIEMPRE piden la clave real (3457 / ADMIN_KEY), aunque el modo libre esté activo. */
+/** Grupos de funciones que el modo libre puede habilitar o no (se eligen en Panel admin > Ajustes > Acceso de administrador). */
+var GRUPOS_LIBRE_ = {
+  cartas: ['carta_guardar', 'carta_leer', 'cartas_importar', 'lecturas_listar', 'carta_bloqueo', 'respuestas_listar', 'carta_correo_prueba', 'manana_ver'],
+  adviento: ['adviento_listar', 'adviento_leer', 'adviento_guardar'],
+  sitio: ['sorpresa_set', 'sistema_estado', 'sistema_reparar', 'habilitar', 'deshabilitar', 'bloqueo_set'],
+  fotos: ['foto_guardar', 'foto_drive_admin', 'foto_subir', 'foto_borrar'],
+  contenido: ['lugar_guardar', 'lugar_borrar', 'categoria_agregar', 'fecha_guardar', 'fecha_borrar', 'pend_listar', 'pend_aprobar', 'pend_rechazar', 'mapa_resolver', 'meta_guardar', 'meta_borrar', 'capsula_borrar', 'cancion_guardar', 'cancion_borrar', 'aniv_guardar'],
+  correos: ['correos_guardar', 'correos_leer', 'correo_prueba', 'recordatorios_activar', 'notif_leer', 'notif_guardar', 'notif_prueba', 'notif_regenerar'],
+  ajustes: ['config_guardar'],
+  respaldo: ['backup_exportar', 'backup_restaurar']
+};
+var LIBRE_DEFECTO_ = ['cartas', 'adviento', 'sitio', 'contenido', 'fotos'];
+function libreGrupos_() {
+  var v = leerConfig_().libre_permisos;
+  if (v === undefined || v === null || v === '') return LIBRE_DEFECTO_.slice();
+  var g = String(v) === '-' ? [] : String(v).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return GRUPOS_LIBRE_[x]; });
+  if (g.indexOf('contenido') >= 0 && g.indexOf('fotos') < 0 && String(leerConfig_().perm_v16) !== '1') g.push('fotos');   // antes «contenido» incluía las fotos
+  return g;
+}
+/** Permisos del celular vinculado como «de ella» (nunca ajustes, correos ni copias). */
+var ELLA_GRUPOS_OK_ = ['cartas', 'adviento', 'sitio', 'contenido', 'fotos'];
+function ellaGrupos_() {
+  var v = String(leerConfig_().ella_permisos || ''); if (!v || v === '-') return [];
+  return v.split(',').map(function (x) { return x.trim(); }).filter(function (x) { return ELLA_GRUPOS_OK_.indexOf(x) >= 0; });
+}
+function ellaPermiteCon_(accion) { var g = ellaGrupos_(); for (var i = 0; i < g.length; i++) if (GRUPOS_LIBRE_[g[i]].indexOf(accion) >= 0) return true; return false; }
+
+// ---------------- v16.1: dispositivos de confianza (sin contraseña a cada rato) ----------------
+/* Cada dispositivo vinculado guarda en su navegador un "token" largo; aquí solo queda su huella (SHA-256). Se puede revocar. */
+var DISP_PREF_ = 'DEV_', DISP_MAX_ = 12;
+function sha256hex_(t) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+function dispLeer_(id) { try { var v = PropertiesService.getScriptProperties().getProperty(DISP_PREF_ + id); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function dispVerificar_(tok) {
+  var m = /^([0-9a-f]{10})\.([0-9a-f]{32,64})$/.exec(String(tok || '')); if (!m) return null;
+  var d = dispLeer_(m[1]); if (!d || !iguales_(String(d.h), sha256hex_(m[2]))) return null;
+  var ahora = Date.now(); if (!d.u || ahora - d.u > 3600000) { d.u = ahora; try { PropertiesService.getScriptProperties().setProperty(DISP_PREF_ + m[1], JSON.stringify(d)); } catch (e) {} }
+  return { id: m[1], rol: d.r === 'ella' ? 'ella' : 'yo', nombre: d.n || '' };
+}
+function dispVincular_(d) {
+  var rol = d.rol === 'ella' ? 'ella' : 'yo', AB = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', cod = '';
+  for (var i = 0; i < 8; i++) cod += AB.charAt(Math.floor(Math.random() * AB.length));
+  CacheService.getScriptCache().put('vinc_' + cod, JSON.stringify({ r: rol, n: texto_(d.nombre, 40) }), 900);
+  registrar_('disp_vincular', 'código para ' + rol);
+  return { ok: true, codigo: cod, minutos: 15, rol: rol };
+}
+/** Público: canjea un código de un solo uso por el token del dispositivo. */
+function dispCanjear_(d) {
+  if (!limitar_('disp_canjear', 20, 3600)) return { ok: false, error: 'limite' };
+  var cod = String(d.codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), cache = CacheService.getScriptCache(), v = cod.length === 8 ? cache.get('vinc_' + cod) : null;
+  if (!v) return { ok: false, error: 'codigo' };
+  cache.remove('vinc_' + cod);
+  var props = PropertiesService.getScriptProperties(), ks = props.getKeys().filter(function (k) { return k.indexOf(DISP_PREF_) === 0; });
+  if (ks.length >= DISP_MAX_) return { ok: false, error: 'limite_disp' };
+  var j = JSON.parse(v), id = Utilities.getUuid().replace(/-/g, '').slice(0, 10), sec = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  props.setProperty(DISP_PREF_ + id, JSON.stringify({ h: sha256hex_(sec), r: j.r, n: j.n, c: Date.now(), u: 0 }));
+  registrar_('disp_canjear', 'vinculado ' + j.r + ' ' + id);
+  return { ok: true, token: id + '.' + sec, rol: j.r };
+}
+function dispListar_() {
+  var all = PropertiesService.getScriptProperties().getProperties(), out = [];
+  Object.keys(all).forEach(function (k) { if (k.indexOf(DISP_PREF_) !== 0) return; try { var d = JSON.parse(all[k]); out.push({ id: k.slice(DISP_PREF_.length), rol: d.r === 'ella' ? 'ella' : 'yo', nombre: d.n || '', creado: d.c || 0, ultimo: d.u || 0 }); } catch (e) {} });
+  out.sort(function (a, b) { return b.creado - a.creado; });
+  return { ok: true, dispositivos: out };
+}
+function dispRevocar_(d) {
+  var id = String(d.id || ''); if (!/^[0-9a-f]{10}$/.test(id)) return { ok: false, error: 'datos' };
+  PropertiesService.getScriptProperties().deleteProperty(DISP_PREF_ + id); registrar_('disp_revocar', id); return dispListar_();
+}
+function libreCon_(accion) { var g = libreGrupos_(); for (var i = 0; i < g.length; i++) if (GRUPOS_LIBRE_[g[i]].indexOf(accion) >= 0) return true; return false; }
+var SIEMPRE_CLAVE_ = { acceso_set: 1, ella_admin_leer: 1, ella_admin_set: 1, push_guardar: 1, push_borrar: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1 };
 function autorizarAdmin_(accion, clave) {
+  if (clave && String(clave).indexOf('dev:') === 0) {            // dispositivo vinculado: sin contraseña, salvo acciones estrictas
+    var dv = dispVerificar_(String(clave).slice(4));
+    if (!dv) return { ok: false, error: 'dispositivo' };
+    if (SIEMPRE_CLAVE_[accion]) return { ok: false, error: 'clave_requerida' };
+    if (dv.rol === 'yo') { ROL_ = 'yo'; return null; }
+    if (SOLO_DUENO_[accion]) return { ok: false, error: 'no' };
+    if (accion === 'admin_entrar' || ellaPermiteCon_(accion)) { ROL_ = 'ella'; return null; }
+    return { ok: false, error: 'sin_permiso' };
+  }
   var cache = CacheService.getScriptCache(), props = PropertiesService.getScriptProperties();
   var admin = props.getProperty('ADMIN_KEY'), sitio = props.getProperty('SITE_KEY') || '3457', ellaKey = props.getProperty('ELLA_KEY');
+  if (!SIEMPRE_CLAVE_[accion]) {
+    var libre = false; try { libre = esVerdadero_(leerConfig_().admin_libre); } catch (x) {}
+    if (libre) {
+      if (accion === 'admin_entrar' || libreCon_(accion)) { ROL_ = 'yo'; return null; }
+      if (clave === 'libre') return { ok: false, error: 'clave_requerida' };   // función no habilitada en modo libre: pide la clave real (sin contar como intento fallido)
+    }
+  }
   var fallos = Number(cache.get('fallos') || 0);
   if (fallos >= MAX_FALLOS) { registrar_(accion, 'RECHAZADO: bloqueo temporal'); return { ok: false, error: 'bloqueado' }; }
   var okDueno = !!clave && ((admin && iguales_(clave, admin)) || iguales_(clave, sitio));
@@ -511,28 +614,53 @@ function mapaResolver_(d) {
   return { ok: false, error: 'datos' };
 }
 
-var ACCIONES_HUB_ADMIN = { foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
+var ACCIONES_HUB_ADMIN = { disp_vincular: 1, disp_listar: 1, disp_revocar: 1, foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
   fecha_guardar: 1, fecha_borrar: 1, correos_guardar: 1, correos_leer: 1, correo_prueba: 1, recordatorios_activar: 1,
-  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, lecturas_listar: 1, carta_bloqueo: 1, adviento_listar: 1, adviento_leer: 1, adviento_guardar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
-  meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1 };
-var ACCIONES_HUB_PUBLICAS = { carta_leida: 1, fav: 1, correo_set: 1, pend_nota: 1, pend_foto: 1, meta_toggle: 1, capsula_crear: 1 };
+  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
+  meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1, acceso_set: 1, lecturas_listar: 1, carta_bloqueo: 1, notif_leer: 1, notif_guardar: 1, push_guardar: 1, push_borrar: 1, notif_prueba: 1, notif_regenerar: 1, respuestas_listar: 1, backup_exportar: 1, backup_restaurar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, adviento_guardar: 1 };
+var ACCIONES_HUB_PUBLICAS = { fav: 1, correo_set: 1, pend_nota: 1, pend_foto: 1, meta_toggle: 1, capsula_crear: 1, carta_leida: 1, responder: 1, push_registrar: 1, push_quitar: 1, disp_canjear: 1 };
 
 /** Devuelve la respuesta si la acción es del hub; null si no lo es. */
 function hubPost_(accion, d) {
   if (!ACCIONES_HUB_PUBLICAS[accion] && !ACCIONES_HUB_ADMIN[accion]) return null;
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) return { ok: false, error: 'ocupado' };
+  // Las acciones de solo lectura NO usan el candado (así el panel no se bloquea a sí mismo ni a ella).
+  var SOLO_LEER_ = { disp_listar: 1, carta_leer: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, notif_leer: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, correos_leer: 1, sistema_estado: 1, ella_admin_leer: 1, mapa_resolver: 1 };
+  var lock = null;
+  if (!SOLO_LEER_[accion]) { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' }; }
   try {
-    if (accion === 'carta_leida') return cartaLeida_(d);
     if (accion === 'fav') return favorito_(d);
     if (accion === 'correo_set') return correoSet_(d);
     if (accion === 'pend_nota' || accion === 'pend_foto') return pendienteNuevo_(accion, d);
     if (accion === 'meta_toggle') { var rm = metaToggle_(d); if (rm && rm.ok) CacheService.getScriptCache().remove('hub_v1'); return rm; }
     if (accion === 'capsula_crear') { var rc = capsulaCrear_(d); if (rc && rc.ok) { CacheService.getScriptCache().remove('hub_v1'); registrar_(accion, 'OK'); } return rc; }
+    if (accion === 'carta_leida') return cartaLeida_(d);
+    if (accion === 'responder') return responder_(d);
+    if (accion === 'disp_canjear') return dispCanjear_(d);
+    if (accion === 'push_registrar') return pushRegistrar_(d);
+    if (accion === 'push_quitar') return pushQuitar_(d);
     var no = autorizarAdmin_(accion, String(d.clave || ''));
     if (no) return no;
     var r;
-    if (accion === 'foto_guardar') r = fotoGuardar_(d);
+    if (accion === 'acceso_set') r = accesoSet_(d);
+    else if (accion === 'carta_bloqueo') r = cartaBloqueo_(d);
+    else if (accion === 'notif_leer') r = notifLeer_();
+    else if (accion === 'notif_guardar') r = notifGuardar_(d);
+    else if (accion === 'notif_prueba') r = notifPrueba_(d);
+    else if (accion === 'notif_regenerar') r = notifRegenerar_(d);
+    else if (accion === 'disp_vincular') r = dispVincular_(d);
+    else if (accion === 'disp_listar') r = dispListar_();
+    else if (accion === 'disp_revocar') r = dispRevocar_(d);
+    else if (accion === 'push_guardar') r = pushGuardar_(d);
+    else if (accion === 'push_borrar') r = pushBorrarConfig_();
+    else if (accion === 'respuestas_listar') r = respuestasListar_();
+    else if (accion === 'backup_exportar') r = backupExportar_();
+    else if (accion === 'backup_restaurar') r = backupRestaurar_(d);
+    else if (accion === 'manana_ver') r = mananaVer_();
+    else if (accion === 'adviento_listar') r = adviento_(true);
+    else if (accion === 'adviento_leer') r = adventoDia_(d.dia, true);
+    else if (accion === 'adviento_guardar') r = adventoGuardar_(d);
+    else if (accion === 'lecturas_listar') r = lecturasListar_();
+    else if (accion === 'foto_guardar') r = fotoGuardar_(d);
     else if (accion === 'lugar_guardar') r = lugarGuardar_(d);
     else if (accion === 'lugar_borrar') r = lugarBorrar_(d);
     else if (accion === 'categoria_agregar') r = categoriaAgregar_(d);
@@ -545,11 +673,6 @@ function hubPost_(accion, d) {
     else if (accion === 'carta_guardar') r = cartaGuardar_(d);
     else if (accion === 'carta_leer') r = cartaLeer_(d);
     else if (accion === 'cartas_importar') r = cartasImportar_(d);
-    else if (accion === 'lecturas_listar') return lecturasListar_();
-    else if (accion === 'adviento_listar') return adviento_(true);
-    else if (accion === 'adviento_leer') return adviento_dia_(d.dia, true);
-    else if (accion === 'adviento_guardar') r = adviento_guardar_(d);
-    else if (accion === 'carta_bloqueo') r = cartaBloqueo_(d);
     else if (accion === 'pend_listar') r = pendListar_();
     else if (accion === 'pend_aprobar') r = pendAprobar_(d);
     else if (accion === 'pend_rechazar') r = pendRechazar_(d);
@@ -570,9 +693,9 @@ function hubPost_(accion, d) {
     else if (accion === 'ella_admin_leer') r = ellaAdminLeer_();
     else if (accion === 'ella_admin_set') r = ellaAdminSet_(d);
     else r = configGuardar_(d);
-    if (r && r.ok) { CacheService.getScriptCache().remove('hub_v1'); registrar_(accion, 'OK'); }
+    if (r && r.ok) { CacheService.getScriptCache().remove('hub_v1'); registrar_(accion, 'OK'); if (accion === 'carta_guardar' || accion === 'cartas_importar' || accion === 'carta_bloqueo' || accion === 'backup_restaurar') fbSincronizarSeguro_(); }
     return r;
-  } finally { lock.releaseLock(); }
+  } finally { if (lock) lock.releaseLock(); }
 }
 
 /** Favoritos: los puede marcar ella sin clave (solo sobre fotos que existan). */
@@ -663,6 +786,7 @@ function configGuardar_(d) {
   if ('tema' in d && ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce', 'rosa', 'lavanda', 'medianoche', 'atardecer', 'esmeralda', 'oceano'].indexOf(d.tema) >= 0) escribirConfig_('tema', d.tema);
   if ('correo_tema' in d && ['oscuro', 'claro', 'auto'].indexOf(d.correo_tema) >= 0) escribirConfig_('correo_tema', d.correo_tema);
   if ('carta_correo_a' in d && ['ella', 'yo', 'ambos'].indexOf(d.carta_correo_a) >= 0) escribirConfig_('carta_correo_a', d.carta_correo_a);
+  if ('linea_aniv' in d) escribirConfig_('linea_aniv', d.linea_aniv ? 'TRUE' : 'FALSE');
   if ('correo_enlace' in d) escribirConfig_('correo_enlace', d.correo_enlace ? 'TRUE' : 'FALSE');
   if ('dias_antes' in d) { var n = Math.round(Number(d.dias_antes)); if (!(n >= 0 && n <= 30)) return { ok: false, error: 'datos' }; escribirConfig_('dias_antes', String(n)); }
   return { ok: true };
@@ -694,115 +818,24 @@ function rangoCartas_() {
   return { inicio: a || CARTAS_INICIO, fin: b || CARTAS_FIN };
 }
 function cartasDias_() {
-  var hoy = hoy_(), out = [], rg = rangoCartas_(), bl = cartasBloqueadas_();
+  sembrarCartas_();
+  var hoy = hoy_(), out = [], rg = rangoCartas_(), bl = cartasBloq_(), bls = [];
   filas_(HOJA_CARTAS).forEach(function (r) {
-    if (r[0] && r[0] <= hoy && fechaOk_(r[0]) && String(r[2]).trim() && bl.indexOf(String(r[0])) < 0) out.push({ fecha: r[0], titulo: r[1] });
+    if (r[0] && r[0] <= hoy && fechaOk_(r[0]) && String(r[2]).trim()) { if (bl[r[0]]) bls.push(r[0]); else out.push({ fecha: r[0], titulo: r[1] }); }
   });
-  return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, disponibles: out };
+  return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, disponibles: out, bloqueadas: bls };
 }
 function cartaDia_(fecha) {
   if (!fechaOk_(fecha) || fecha < CARTAS_MIN || fecha > CARTAS_MAX) return { ok: false, error: 'fecha' };
   var hoy = hoy_();
   if (fecha > hoy) return { ok: true, bloqueada: true, fecha: fecha, hoy: hoy };
-  if (cartasBloqueadas_().indexOf(fecha) >= 0) return { ok: true, bloqueada: true, manual: true, fecha: fecha, hoy: hoy };   // bloqueada a mano desde el admin
+  if (cartasBloq_()[fecha]) return { ok: true, bloqueada: true, manual: true, fecha: fecha, hoy: hoy };
   var f = filas_(HOJA_CARTAS);
   for (var i = 0; i < f.length; i++) if (f[i][0] === fecha) {
     if (!String(f[i][2]).trim()) return { ok: true, vacia: true, fecha: fecha, hoy: hoy };
     return { ok: true, fecha: fecha, hoy: hoy, titulo: f[i][1], texto: f[i][2] };
   }
   return { ok: true, vacia: true, fecha: fecha, hoy: hoy };
-}
-/* ---------- CALENDARIO DE ADVIENTO: 24 ventanas (1–24 de diciembre de 2026) ---------- */
-var HOJA_ADV = 'ADVIENTO', CAB_ADV = ['dia', 'tipo', 'titulo', 'texto', 'url', 'foto', 'bloqueado'];
-var ADV_TIPOS_ = ['recuerdo', 'voz', 'salida', 'musica', 'plan', 'carta'], ADV_ANIO = '2026-12-';
-function advFila_(n) {
-  var f = filasAuto_(HOJA_ADV, CAB_ADV);
-  for (var i = 0; i < f.length; i++) if (Number(f[i][0]) === n) return { dia: n, tipo: f[i][1] || 'carta', titulo: f[i][2], texto: f[i][3], url: f[i][4], foto: f[i][5], bloqueado: String(f[i][6]).toLowerCase() === 'true' };
-  return { dia: n, tipo: 'carta', titulo: '', texto: '', url: '', foto: '', bloqueado: false };
-}
-function advLlena_(r) { return !!(String(r.titulo).trim() || String(r.texto).trim() || String(r.url).trim() || String(r.foto).trim()); }
-/** Estados: abierto (ya se puede ver) · cerrado (aún no llega su día) · bloqueado (a mano) · pronto (sin contenido). El contenido nunca viaja en el listado. */
-function adviento_(admin) {
-  var hoy = hoy_(), por = {}, dias = [];
-  filasAuto_(HOJA_ADV, CAB_ADV).forEach(function (f) { por[Number(f[0])] = { tipo: f[1] || 'carta', llena: advLlena_({ titulo: f[2], texto: f[3], url: f[4], foto: f[5] }), bloqueado: String(f[6]).toLowerCase() === 'true' }; });
-  for (var n = 1; n <= 24; n++) {
-    var r = por[n], fecha = ADV_ANIO + (n < 10 ? '0' : '') + n, st;
-    if (!r || !r.llena) st = 'pronto';
-    else if (r.bloqueado) st = 'bloqueado';
-    else if (hoy < fecha) st = 'cerrado';
-    else st = 'abierto';
-    var o = { dia: n, estado: st };
-    if (r && r.llena && (st === 'abierto' || admin)) o.tipo = r.tipo;
-    dias.push(o);
-  }
-  return { ok: true, hoy: hoy, dias: dias };
-}
-function adviento_dia_(dia, admin) {
-  var n = Number(dia);
-  if (!(n >= 1 && n <= 24) || n !== Math.floor(n)) return { ok: false, error: 'datos' };
-  var r = advFila_(n), hoy = hoy_(), fecha = ADV_ANIO + (n < 10 ? '0' : '') + n;
-  if (admin) return Object.assign({ ok: true }, r);
-  if (!advLlena_(r)) return { ok: true, pronto: true };
-  if (r.bloqueado) return { ok: true, bloqueado: true };
-  if (hoy < fecha) return { ok: true, cerrado: true };
-  return { ok: true, dia: n, tipo: r.tipo, titulo: r.titulo, texto: r.texto, url: r.url, foto: r.foto };
-}
-function adviento_guardar_(d) {
-  var n = Number(d.dia);
-  if (!(n >= 1 && n <= 24) || n !== Math.floor(n)) return { ok: false, error: 'datos' };
-  var tipo = ADV_TIPOS_.indexOf(String(d.tipo)) >= 0 ? String(d.tipo) : 'carta';
-  var url = texto_(d.url, 900), foto = texto_(d.foto, 200);
-  if (url && !/^https:\/\//.test(url)) return { ok: false, error: 'url' };
-  if (foto && !archivoOk_(foto)) return { ok: false, error: 'datos' };
-  var fila = [n, tipo, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 3000), url, foto, d.bloqueado === true ? 'true' : 'false'];
-  upsertFila_(hojaAuto_(HOJA_ADV, CAB_ADV), n, fila);
-  return { ok: true };
-}
-
-/* ---------- LECTURAS: cuándo abrió ella cada carta diaria (la ve el administrador) ---------- */
-var HOJA_LECT = 'LECTURAS', CAB_LECT = ['fecha', 'primera', 'ultima', 'veces'];
-/** Fechas de cartas bloqueadas a mano por el administrador (clave cartas_bloqueadas en CONFIGURACION). */
-function cartasBloqueadas_() {
-  return String(leerConfig_().cartas_bloqueadas || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return fechaOk_(x); });
-}
-/** carta_leida (pública): la llaman la sección Cartas y regalo.html cuando ella abre una carta ya disponible. */
-function cartaLeida_(d) {
-  var fecha = texto_(d.fecha, 10);
-  if (!fechaOk_(fecha) || fecha < CARTAS_MIN || fecha > hoy_()) return { ok: false, error: 'fecha' };
-  if (!limitar_('leida_' + fecha, 40, 3600)) return { ok: true };
-  var escrita = false;
-  filas_(HOJA_CARTAS).forEach(function (r) { if (String(r[0]).trim() === fecha && String(r[2]).trim()) escrita = true; });
-  if (!escrita || cartasBloqueadas_().indexOf(fecha) >= 0) return { ok: false, error: 'datos' };
-  var sh = hojaAuto_(HOJA_LECT, CAB_LECT), v = sh.getDataRange().getValues(), ahora = marca_();
-  for (var i = 1; i < v.length; i++) {
-    if (String(v[i][0]).trim() === fecha) { sh.getRange(i + 1, 2, 1, 3).setValues([[String(v[i][1]), ahora, (Number(v[i][3]) || 0) + 1]]); return { ok: true }; }
-  }
-  sh.appendRow([fecha, ahora, ahora, 1]);
-  return { ok: true };
-}
-/** lecturas_listar (admin): el calendario de cartas con lo que ella ya abrió. */
-function lecturasListar_() {
-  var hoy = hoy_(), rg = rangoCartas_(), bl = cartasBloqueadas_(), lec = {}, out = [];
-  filasAuto_(HOJA_LECT, CAB_LECT).forEach(function (r) {
-    var f = String(r[0]).trim();
-    if (fechaOk_(f)) lec[f] = { primera: String(r[1]), ultima: String(r[2]), veces: Number(r[3]) || 0 };
-  });
-  filas_(HOJA_CARTAS).forEach(function (r) {
-    var f = String(r[0]).trim(); if (!fechaOk_(f)) return;
-    var l = lec[f];
-    out.push({ fecha: f, titulo: String(r[1] || ''), escrita: !!String(r[2]).trim(), bloqueada: bl.indexOf(f) >= 0, futura: f > hoy,
-      leida: !!l, veces: l ? l.veces : 0, primera: l ? l.primera : '', ultima: l ? l.ultima : '' });
-  });
-  return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, cartas: out };
-}
-/** carta_bloqueo (admin): bloquea o habilita una carta concreta. */
-function cartaBloqueo_(d) {
-  var fecha = texto_(d.fecha, 10);
-  if (!fechaOk_(fecha)) return { ok: false, error: 'fecha' };
-  var lista = cartasBloqueadas_().filter(function (x) { return x !== fecha; });
-  if (d.bloquear === true) lista.push(fecha);
-  escribirConfig_('cartas_bloqueadas', lista.join(','));
-  return { ok: true };
 }
 function cartaGuardar_(d) {
   var fecha = texto_(d.fecha, 10);
@@ -883,7 +916,7 @@ function sitioUrl_() {
 }
 /** Página puente: muestra un botón que abre el sitio real. */
 function irAlSitio_() {
-  var u = sitioUrl_();
+  var u = sitioUrl_(); u += (u.indexOf('?') < 0 ? '?' : '&') + 'intro=1';   // al abrir desde el correo se reproduce el calendario (clip, clip…) y el "te amo" del día
   var h = '<!doctype html><html lang="es"><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuestro Rincón</title></head>' +
     '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#3a0f24;font-family:Georgia,serif;text-align:center;color:#fff5e9">' +
     '<div style="padding:24px"><div style="font-size:44px;color:#e8607f">&hearts;</div><h2 style="margin:.4em 0">Nuestro Rincón</h2>' +
@@ -1011,7 +1044,10 @@ function enviarRecordatorios() {
   });
   props.setProperty('ENVIADOS', JSON.stringify(enviados.slice(-300)));
   if (cuenta) registrar_('recordatorios', 'enviados: ' + cuenta);
+  try { if (hoy.slice(5) === '12-31' && enviados.indexOf('anual|' + hoy) < 0) { enviar_('ambos', '✨ Nuestro año ' + hoy.slice(0, 4), 'Ya está listo el resumen de nuestro año: ' + sitioUrl_() + 'resumen.html\n\nCon amor ❤️', { icono: '&#10024;', titulo: 'Nuestro año ' + hoy.slice(0, 4), cuando: 'hoy', texto: 'Ya está listo el resumen de nuestro año. Ábrelo desde el sitio: Nuestro año.' }); enviados.push('anual|' + hoy); props.setProperty('ENVIADOS', JSON.stringify(enviados.slice(-300))); } } catch (x) { registrar_('anual', 'ERROR: ' + x); }
+  try { notificarDiario_(hoy, enviados, props); } catch (x) { registrar_('notif', 'ERROR: ' + x); }
   try { enviarCartaDelDia_(); } catch (x) { console.error('carta del día: ' + x); registrar_('carta_correo', 'ERROR: ' + x); }
+  if (fcmSA_()) fbSincronizarSeguro_();
 }
 /** Lista de avisos (fechas + aniversario mensual) con su próxima fecha. */
 function itemsRecordatorio_(cfg, hoy) {
@@ -1043,7 +1079,8 @@ function estadoCorreos_() {
 /** Crea (una sola vez) el disparador diario de las 8:00 a. m. */
 function instalarTrigger_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'enviarRecordatorios') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('enviarRecordatorios').timeBased().atHour(8).nearMinute(0).everyDays(1).inTimezone(ZONA).create();
+  var hr = Number(leerConfig_().notif_hora); if (!(hr >= 0 && hr <= 23)) hr = 8;
+  ScriptApp.newTrigger('enviarRecordatorios').timeBased().atHour(hr).nearMinute(0).everyDays(1).inTimezone(ZONA).create();
   return { ok: true };
 }
 /** Ejecútala UNA vez desde el editor para conceder los permisos (correo, Drive y disparadores). */
@@ -1144,15 +1181,460 @@ function cartaLeer_(d) {
 }
 
 
+// ---------------- v15: cartas del 29/11 al 12/12/2026 (sembradas), lecturas y modo libre ----------------
+var CARTAS_SEMILLA_ = [["2026-11-29", "Para ti, preciosa", "Ya casi termina el mes, y quiero agradecerte por cada momento.\n\nPor las risas, las conversaciones y los abrazos.\n\nCada recuerdo contigo es un tesoro. ❤️\n\nCada momento contigo es un tesoro. ❤️"], ["2026-11-30", "Para mi persona favorita", "Prometí regalarte flores cada mes, y hoy te recuerdo esa promesa.\n\nPorque mereces cosas lindas, y quiero dártelas todas.\n\nTú eres mi flor favorita. ❤️\n\nEres mi flor favorita. ❤️"], ["2026-12-01", "Para ti, mi cielo", "Empieza diciembre y lo primero que quiero es dedicártelo a ti.\n\nQue este mes esté lleno de luces, abrazos y momentos que no se olviden.\n\nContigo, la Navidad ya se siente más cálida. ❤️\n\nContigo todo brilla más. ❤️"], ["2026-12-02", "Para quien me hace feliz", "Te pienso más de lo que imaginas.\n\nEn lo que haces, en cómo estás y en lo mucho que quiero verte feliz.\n\nTu felicidad es la mía. ❤️\n\nTu felicidad es la mía. ❤️"], ["2026-12-03", "Para ti, mi vida", "Gracias por ser tan tú.\n\nCon tus detalles, tus ocurrencias y tu manera tan linda de querer.\n\nNo cambies nunca, mi amor. ❤️\n\nMe encanta cómo eres. ❤️"], ["2026-12-04", "Para mi razón de sonreír", "Si algún día el mundo se siente pesado, ven conmigo.\n\nTe prometo un abrazo, una escucha atenta y todo mi cariño.\n\nNo estás sola, nunca. ❤️\n\nNunca estás sola. ❤️"], ["2026-12-05", "Para ti, con todo mi cariño", "Eres la persona con la que quiero compartir mis mejores noticias.\n\nY también con la que quiero atravesar los días complicados.\n\nContigo, todo es posible. ❤️\n\nContigo todo es posible. ❤️"], ["2026-12-06", "Para alguien especial", "Hoy quiero hacerte una promesa sencilla: seguir enamorándote.\n\nCon detalles, con palabras y con acciones, cada día.\n\nPorque tú lo mereces todo. ❤️\n\nSeguiré enamorándote. ❤️"], ["2026-12-07", "Para ti, preciosa", "Mi corazón tiene un lugar especial y está ocupado por ti.\n\nEse lugar es tuyo, y siempre lo será.\n\nTe quiero muchísimo. ❤️\n\nMi corazón tiene tu nombre. ❤️"], ["2026-12-08", "Para mi persona favorita", "Hay cosas que no se pueden explicar, como lo que siento cuando te veo.\n\nEs calma, es alegría y son ganas de abrazarte fuerte.\n\nEso eres tú para mí. ❤️\n\nEres calma y alegría. ❤️"], ["2026-12-09", "Para ti, mi cielo", "Contigo aprendí que el amor es cuidar, escuchar y estar presente.\n\nY quiero hacerlo bien, siempre para ti.\n\nGracias por enseñarme a querer así. ❤️\n\nContigo aprendí a querer. ❤️"], ["2026-12-10", "Para quien me hace feliz", "Cada día que pasa me emociona más lo que viene.\n\nHay algo muy bonito esperándote al final de este camino de mensajes.\n\nPronto lo sabrás, mi amor. ❤️\n\nLo mejor está por llegar. ❤️"], ["2026-12-11", "Para ti, mi vida", "Mañana es un día muy especial, y no puedo esperar.\n\nQuiero que sepas que cada mensaje que te dejé nació del corazón.\n\nGracias por leerlos todos, mi vida. ❤️\n\nMañana es nuestro día. ❤️"], ["2026-12-12", "Para ti, hoy y siempre", "Estos últimos días hemos pasado mucho tiempo juntos, y quiero hacerte una promesa.\n\nPrometo amarte sobre todas las cosas, buscar siempre las salidas que nos beneficien e intentar ser cada día mejor.\n\nEste regalo es mi promesa de que mi amor jamás será menos con el tiempo que convivamos; nace de lo más profundo de mí para demostrarte cuánto te amo.\n\nGracias por quedarte y por dejarte amar. Eres lo más bonito que me ha pasado, mi vida. ❤️\n\nTe amo, hoy y siempre. ❤️"]];
+/** Crea (solo si no existen) las cartas del 29/11 al 12/12 de 2026, las mismas del calendario secreto del regalo. */
+function sembrarCartas_() {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('semilla_v15')) return;
+  try {
+    var sh = hoja_(HOJA_CARTAS), v = sh.getDataRange().getValues(), ya = {};
+    for (var i = 1; i < v.length; i++) ya[String(v[i][0])] = 1;
+    CARTAS_SEMILLA_.forEach(function (c) { if (!ya[c[0]]) sh.appendRow([c[0], c[1], c[2]]); });
+    cache.put('semilla_v15', '1', 21600);
+  } catch (x) { /* se reintenta en la próxima llamada */ }
+}
+
+var HOJA_LECT = 'LECTURAS', CAB_LECT = ['fecha', 'primera', 'ultima', 'veces'];
+/** Ella abrió una carta (solo cartas ya disponibles). Guarda primera/última lectura y cuántas veces. */
+function cartaLeida_(d) {
+  var fecha = texto_(d.fecha, 10);
+  if (!fechaOk_(fecha) || fecha > hoy_()) return { ok: false, error: 'fecha' };
+  if (!limitar_('lect', 300, 3600)) return { ok: false, error: 'limite' };
+  var sh = hojaAuto_(HOJA_LECT, CAB_LECT), v = sh.getDataRange().getValues(), ahora = marca_();
+  for (var i = 1; i < v.length; i++) if (String(v[i][0]) === fecha) {
+    sh.getRange(i + 1, 3, 1, 2).setValues([[ahora, (Number(v[i][3]) || 0) + 1]]);
+    return { ok: true };
+  }
+  sh.appendRow([fecha, ahora, ahora, 1]);
+  CacheService.getScriptCache().remove('hub_v1');
+  return { ok: true, primera: true };
+}
+/** Para el administrador: todas las cartas (también futuras) con su estado de lectura. */
+function lecturasListar_() {
+  var lect = {}, hoy = hoy_(), bl2 = cartasBloq_();
+  hojaAuto_(HOJA_LECT, CAB_LECT);
+  filas_(HOJA_LECT).forEach(function (r) { if (r[0]) lect[String(r[0])] = { primera: String(r[1]), ultima: String(r[2]), veces: Number(r[3]) || 0 }; });
+  var fbl = fbLecturas_();   // vistas guardadas en Firebase: se suman a las de la hoja
+  Object.keys(fbl).forEach(function (k) { var a = lect[k], b = fbl[k]; lect[k] = !a ? b : { primera: a.primera && a.primera < b.primera ? a.primera : b.primera, ultima: a.ultima > b.ultima ? a.ultima : b.ultima, veces: a.veces + b.veces }; });
+  sembrarCartas_();
+  var cartas = [];
+  filas_(HOJA_CARTAS).forEach(function (r) {
+    var f = String(r[0]).trim(); if (!fechaOk_(f)) return;
+    var l = lect[f];
+    cartas.push({ fecha: f, titulo: String(r[1] || ''), escrita: !!String(r[2]).trim(), bloqueada: !!bl2[f], leida: !!l, primera: l ? l.primera : '', ultima: l ? l.ultima : '', veces: l ? l.veces : 0, futura: f > hoy });
+  });
+  cartas.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+  var rg = rangoCartas_();
+  return { ok: true, hoy: hoy, inicio: rg.inicio, fin: rg.fin, cartas: cartas };
+}
+/** Modo libre: cualquiera con el sitio puede entrar como administrador. Cambiarlo SIEMPRE pide la clave (3457 / ADMIN_KEY). */
+function accesoSet_(d) {
+  if (typeof d.libre === 'boolean') escribirConfig_('admin_libre', d.libre ? 'TRUE' : 'FALSE');
+  if (Array.isArray(d.permisos)) { var ok = d.permisos.filter(function (g) { return GRUPOS_LIBRE_[g]; }); escribirConfig_('libre_permisos', ok.length ? ok.join(',') : '-'); }
+  if (Array.isArray(d.ella_permisos)) { var oe = d.ella_permisos.filter(function (g) { return ELLA_GRUPOS_OK_.indexOf(g) >= 0; }); escribirConfig_('ella_permisos', oe.length ? oe.join(',') : '-'); }
+  if (Array.isArray(d.permisos)) escribirConfig_('perm_v16', '1');
+  escribirConfig_('ultima_actualizacion', marca_());
+  registrar_('acceso_set', (d.libre === true ? 'LIBRE' : d.libre === false ? 'CON CLAVE' : 'PERMISOS') + ' ' + libreGrupos_().join(','));
+  return { ok: true, admin_libre: esVerdadero_(leerConfig_().admin_libre), libre_permisos: libreGrupos_(), ella_permisos: ellaGrupos_() };
+}
+
+// ---------------- v15.1: cartas bloqueadas a mano + calendario de adviento ----------------
+/** Fechas de cartas bloqueadas por el administrador (como la del 12/12) hasta que se habiliten. */
+function cartasBloq_() {
+  var o = {}; String(leerConfig_().cartas_bloq || '').split(',').forEach(function (x) { x = x.trim(); if (fechaOk_(x)) o[x] = 1; });
+  return o;
+}
+function cartaBloqueo_(d) {
+  var fechas = Array.isArray(d.fechas) ? d.fechas : [d.fecha], bl = cartasBloq_(), n = 0;
+  fechas.slice(0, 60).forEach(function (f) { f = texto_(f, 10); if (!fechaOk_(f) || f < CARTAS_MIN || f > CARTAS_MAX) return; if (d.bloquear === true) bl[f] = 1; else delete bl[f]; n++; });
+  if (!n) return { ok: false, error: 'fecha' };
+  escribirConfig_('cartas_bloq', Object.keys(bl).sort().join(','));
+  CacheService.getScriptCache().remove('hub_v1');
+  registrar_('carta_bloqueo', (d.bloquear === true ? 'BLOQUEA ' : 'HABILITA ') + fechas.join(' '));
+  return { ok: true, bloqueadas: Object.keys(bl).sort() };
+}
+
+var HOJA_ADV = 'ADVIENTO', CAB_ADV = ['dia', 'tipo', 'titulo', 'texto', 'url', 'foto', 'bloqueado'];
+var ADV_ANIO = 2026, ADV_TIPOS = ['recuerdo', 'voz', 'salida', 'musica', 'plan', 'carta'];
+function advHoja_() {
+  var sh = hojaAuto_(HOJA_ADV, CAB_ADV), cache = CacheService.getScriptCache();
+  if (!cache.get('adv_semilla')) {
+    var v = sh.getDataRange().getValues(), hay = false;
+    for (var i = 1; i < v.length; i++) if (String(v[i][0]) === '12') hay = true;
+    if (!hay) sh.appendRow(['12', 'salida', '¡Hoy salimos, mi amor! 💃', 'Hoy es nuestro día para salir juntos. Este es solo el recordatorio: alístate bonita, que la salida real es hoy.', '', '', 'FALSE']);
+    cache.put('adv_semilla', '1', 21600);
+  }
+  return sh;
+}
+function advFilas_() {
+  advHoja_(); var m = {};
+  filas_(HOJA_ADV).forEach(function (r) { var n = Number(r[0]); if (n >= 1 && n <= 24) m[n] = { dia: n, tipo: ADV_TIPOS.indexOf(r[1]) >= 0 ? r[1] : 'carta', titulo: r[2], texto: r[3], url: r[4], foto: r[5], bloqueado: esVerdadero_(r[6]) }; });
+  return m;
+}
+function urlOk_(u) { u = String(u || '').trim(); return u === '' || /^https:\/\/[^\s<>"']{3,900}$/.test(u); }
+function advDia_(n) { return ADV_ANIO + '-12-' + (n < 10 ? '0' : '') + n; }
+/** Lista de los 24 días. Pública: solo estado (sin contenido). Admin: con título y tipo. */
+function adviento_(admin) {
+  var m = advFilas_(), hoy = hoy_(), out = [];
+  for (var n = 1; n <= 24; n++) {
+    var r = m[n], llena = !!(r && (String(r.texto).trim() || String(r.url).trim() || String(r.foto).trim()));
+    var o = { dia: n, estado: !llena ? 'pronto' : r.bloqueado ? 'bloqueado' : advDia_(n) > hoy ? 'cerrado' : 'abierto' };
+    if (o.estado === 'abierto') { o.tipo = r.tipo; }
+    if (admin) { o.tipo = r ? r.tipo : ''; o.titulo = r ? r.titulo : ''; o.llena = llena; o.bloqueado = !!(r && r.bloqueado); }
+    out.push(o);
+  }
+  return { ok: true, hoy: hoy, anio: ADV_ANIO, dias: out };
+}
+function adventoDia_(dia, admin) {
+  var n = Number(dia); if (!(n >= 1 && n <= 24)) return { ok: false, error: 'datos' };
+  var r = advFilas_()[n], hoy = hoy_();
+  if (!admin) {
+    if (!r || (!String(r.texto).trim() && !String(r.url).trim() && !String(r.foto).trim())) return { ok: true, pronto: true, dia: n };
+    if (r.bloqueado) return { ok: true, bloqueado: true, dia: n };
+    if (advDia_(n) > hoy) return { ok: true, cerrado: true, dia: n };
+  }
+  r = r || { tipo: 'carta', titulo: '', texto: '', url: '', foto: '', bloqueado: false };
+  return { ok: true, dia: n, tipo: r.tipo, titulo: r.titulo, texto: r.texto, url: r.url, foto: r.foto, bloqueado: r.bloqueado };
+}
+function adventoGuardar_(d) {
+  var n = Number(d.dia); if (!(n >= 1 && n <= 24)) return { ok: false, error: 'datos' };
+  var tipo = ADV_TIPOS.indexOf(d.tipo) >= 0 ? d.tipo : 'carta', url = String(d.url || '').trim(), foto = texto_(d.foto, 200);
+  if (!urlOk_(url)) return { ok: false, error: 'url' };
+  if (foto && !/^[\w.\-À-ſ ]+$/.test(foto) && !/^drive_[\w-]+$/.test(foto)) return { ok: false, error: 'datos' };
+  var fila = [String(n), tipo, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 3000), url, foto, d.bloqueado === true ? 'TRUE' : 'FALSE'];
+  var sh = advHoja_(), v = sh.getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === n) { sh.getRange(i + 1, 1, 1, 7).setValues([fila]); return { ok: true }; }
+  sh.appendRow(fila); return { ok: true };
+}
+
+// ---------------- v15.2: respuestas de ella, copia de seguridad, vista "Mañana" y resumen del año ----------------
+var HOJA_RESP = 'RESPUESTAS', CAB_RESP = ['id', 'creada', 'tipo', 'ref', 'emoji', 'texto'];
+var EMOJIS_RESP_ = ['❤️', '😍', '🥹', '😘', '🥰', '😂', '🔥', '🤗', '💋', '✨'];
+/** Ella responde a una carta o a una ventana del adviento: queda en el panel admin y le llega un correo a él. */
+function responder_(d) {
+  var tipo = d.tipo === 'adviento' ? 'adviento' : 'carta', ref = texto_(d.ref, 10), emoji = String(d.emoji || '').slice(0, 8), txt = texto_(d.texto, 200);
+  if (tipo === 'carta' ? (!fechaOk_(ref) || ref > hoy_()) : !(Number(ref) >= 1 && Number(ref) <= 24)) return { ok: false, error: 'datos' };
+  if (EMOJIS_RESP_.indexOf(emoji) < 0) emoji = '';
+  if (!emoji && !txt) return { ok: false, error: 'vacio' };
+  if (!limitar_('resp', 40, 3600)) return { ok: false, error: 'limite' };
+  var sh = hojaAuto_(HOJA_RESP, CAB_RESP), id = 'r' + Date.now();
+  sh.appendRow([id, marca_(), tipo, ref, emoji, txt]);
+  CacheService.getScriptCache().remove('hub_v1');
+  var donde = tipo === 'carta' ? 'la carta del ' + ref : 'la ventana ' + ref + ' del adviento';
+  try {
+    var cu = (leerConfig_().carta_correo_a || 'ella');
+    enviar_('yo', '💬 Te respondió: ' + (emoji || '💌') + ' (' + donde + ')', 'Respondió a ' + donde + ':\n\n' + (emoji ? emoji + '  ' : '') + txt + '\n\nCon amor ❤️', { icono: '&#128172;', titulo: 'Te respondió ' + (emoji || ''), cuando: donde, texto: (emoji ? emoji + ' ' : '') + txt });
+  } catch (x) { registrar_('respuesta', 'correo: ' + x); }
+  try { if (notifTipoOn_('respuesta')) avisar_('yo', '💬 Te respondió ' + (emoji || '💌'), (emoji ? emoji + ' ' : '') + txt + '\n(' + donde + ')', ''); } catch (x2) {}
+  return { ok: true };
+}
+function respuestasListar_() {
+  hojaAuto_(HOJA_RESP, CAB_RESP);
+  var o = filas_(HOJA_RESP).map(function (r) { return { id: String(r[0]), creada: String(r[1]), tipo: String(r[2]), ref: String(r[3]), emoji: String(r[4]), texto: String(r[5]) }; });
+  o.reverse(); return { ok: true, respuestas: o.slice(0, 80), total: o.length };
+}
+
+var HOJAS_BACKUP_ = ['CONFIGURACION', 'EVENTOS', 'CARTA_12', 'LUGARES', 'FOTOS', 'CATEGORIAS', 'FAVORITOS', 'FECHAS', 'CORREOS', 'CARTAS', 'PENDIENTES', 'METAS', 'CAPSULAS', 'CANCIONES', 'ANIVERSARIOS', 'LECTURAS', 'ADVIENTO', 'RESPUESTAS'];
+/** Copia de seguridad: todas las hojas importantes en un solo JSON (sin contraseñas: esas viven en las propiedades del script). */
+function backupExportar_() {
+  var ss = libro_(), hojas = {}, n = 0;
+  HOJAS_BACKUP_.forEach(function (nom) {
+    var sh = ss.getSheetByName(nom); if (!sh) return;
+    var v = sh.getDataRange().getValues().map(function (f) { return f.map(function (c) { return c === null || c === undefined ? '' : (c instanceof Date ? Utilities.formatDate(c, ZONA, "yyyy-MM-dd'T'HH:mm:ss") : String(c)); }); });
+    hojas[nom] = v; n += Math.max(0, v.length - 1);
+  });
+  registrar_('backup_exportar', n + ' filas');
+  return { ok: true, version: VERSION_SITIO, fecha: marca_(), filas: n, hojas: hojas };
+}
+/** Restaura una copia. modo 'vacias' (por defecto): solo rellena hojas sin datos. modo 'reemplazar': pisa el contenido de las hojas de la copia. */
+function backupRestaurar_(d) {
+  var hojas = d.hojas; if (!hojas || typeof hojas !== 'object') return { ok: false, error: 'datos' };
+  var ss = libro_(), modo = d.modo === 'reemplazar' ? 'reemplazar' : 'vacias', hechas = [], saltadas = [];
+  HOJAS_BACKUP_.forEach(function (nom) {
+    var v = hojas[nom]; if (!Array.isArray(v) || !v.length || !Array.isArray(v[0])) return;
+    var sh = ss.getSheetByName(nom) || ss.insertSheet(nom), act = sh.getLastRow();
+    if (modo === 'vacias' && act > 1) { saltadas.push(nom); return; }
+    var cols = 1; v.forEach(function (f) { if (f.length > cols) cols = f.length; });
+    var m = v.map(function (f) { var g = f.slice(); while (g.length < cols) g.push(''); return g; });
+    if (modo === 'reemplazar') sh.clearContents();
+    sh.getRange(1, 1, m.length, cols).setNumberFormat('@').setValues(m); sh.setFrozenRows(1);
+    hechas.push(nom);
+  });
+  CacheService.getScriptCache().removeAll(['hub_v1', 'semilla_v15', 'adv_semilla']);
+  registrar_('backup_restaurar', modo + ': ' + hechas.join(','));
+  return { ok: true, restauradas: hechas, saltadas: saltadas };
+}
+
+/** Qué sale mañana y alertas si algo está vacío o bloqueado por error. */
+function mananaVer_() {
+  var hoy = hoy_(), man = sumarDias_(hoy, 1), alertas = [], bl = cartasBloq_(), out = { ok: true, hoy: hoy, manana: man };
+  var f = filas_(HOJA_CARTAS).filter(function (r) { return String(r[0]) === man; })[0], rg = rangoCartas_();
+  if (man >= rg.inicio && man <= rg.fin) {
+    var escrita = !!(f && String(f[2]).trim());
+    out.carta = { fecha: man, titulo: f ? String(f[1]) : '', escrita: escrita, bloqueada: !!bl[man] };
+    if (!escrita) alertas.push('La carta de mañana (' + man + ') está VACÍA.');
+    if (bl[man]) alertas.push('La carta de mañana está BLOQUEADA a mano: ella no podrá abrirla hasta que la habilites.');
+  }
+  var n = Number(man.slice(8));
+  if (man.slice(0, 7) === ADV_ANIO + '-12' && n >= 1 && n <= 24) {
+    var a = advFilas_()[n], llena = !!(a && (String(a.texto).trim() || String(a.url).trim() || String(a.foto).trim()));
+    out.adviento = { dia: n, tipo: a ? a.tipo : '', titulo: a ? a.titulo : '', llena: llena, bloqueado: !!(a && a.bloqueado) };
+    if (!llena) alertas.push('La ventana ' + n + ' del adviento (mañana) está VACÍA.');
+    if (a && a.bloqueado) alertas.push('La ventana ' + n + ' del adviento está BLOQUEADA a mano.');
+  }
+  // próximos 7 días: cuántas cartas vacías hay
+  var vacias = [];
+  for (var i = 1; i <= 7; i++) { var d2 = sumarDias_(hoy, i); if (d2 < rg.inicio || d2 > rg.fin) continue; var r2 = filas_(HOJA_CARTAS).filter(function (r) { return String(r[0]) === d2; })[0]; if (!(r2 && String(r2[2]).trim())) vacias.push(d2); }
+  out.vacias_semana = vacias; out.alertas = alertas; return out;
+}
+function sumarDias_(f, n) { var p = f.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return d.toISOString().slice(0, 10); }
+
+/** "Nuestro año": resumen para el 31/12 de cada año. */
+function resumenAnual_(anio) {
+  var y = /^\d{4}$/.test(anio) ? anio : hoy_().slice(0, 4), ini = y + '-01-01', fin = y + '-12-31', hoy = hoy_();
+  if (hoy < y + '-12-31') return { ok: true, pronto: true, anio: y, disponible: y + '-12-31' };
+  var en = function (f) { f = String(f); return f >= ini && f <= fin; };
+  var lect = filas_(HOJA_LECT).filter(function (r) { return en(r[0]); });
+  var cartas = filas_(HOJA_CARTAS).filter(function (r) { return en(r[0]) && r[0] <= hoy && String(r[2]).trim(); });
+  var veces = 0; lect.forEach(function (r) { veces += Number(r[3]) || 0; });
+  var fotos = filas_(HOJA_FOTOS).filter(function (r) { return en(r[2]); }), porMes = {};
+  fotos.forEach(function (r) { var m = String(r[2]).slice(5, 7); porMes[m] = (porMes[m] || 0) + 1; });
+  var mejorMes = '', mx = 0; Object.keys(porMes).forEach(function (m) { if (porMes[m] > mx) { mx = porMes[m]; mejorMes = m; } });
+  var favC = filas_(HOJA_FAVORITOS).filter(function (r) { return r[0] === 'carta' && en(r[1]); }).map(function (r) { return String(r[1]); });
+  var tit = {}; filas_(HOJA_CARTAS).forEach(function (r) { tit[String(r[0])] = String(r[1]); });
+  var favF = filas_(HOJA_FAVORITOS).filter(function (r) { return r[0] === 'foto'; }).map(function (r) { return String(r[1]); }).slice(0, 8);
+  var lug = filas_(HOJA_LUGARES).filter(function (r) { return String(r[4]).split(/[ ,;]+/).some(en); });
+  var metas = filas_(HOJA_METAS).filter(function (r) { return esVerdadero_(r[2]) && en(r[3]); });
+  var resp = filas_(HOJA_RESP).filter(function (r) { return en(String(r[1]).slice(0, 10)); });
+  var ini0 = String(leerConfig_().fecha_inicio || ''), juntos = fechaOk_(ini0) ? diasEntre_(ini0, fin) : null;
+  return { ok: true, anio: y, cartas_total: cartas.length, cartas_abiertas: lect.length, aperturas: veces,
+    cartas_favoritas: favC.slice(0, 10).map(function (f) { return { fecha: f, titulo: tit[f] || '' }; }),
+    fotos: fotos.length, mes_fotos: mejorMes, fotos_favoritas: favF, lugares: lug.map(function (r) { return String(r[1]); }).slice(0, 12), lugares_total: lug.length,
+    metas_cumplidas: metas.map(function (r) { return String(r[1]); }).slice(0, 12), respuestas: resp.length, dias_juntos: juntos };
+}
+
+// ---------------- v15.6: notificaciones al celular (ntfy.sh), sin correo ----------------
+/* Las páginas web no pueden recibir avisos "push" desde Apps Script (hace falta un servidor con claves VAPID).
+   Solución sin servidor propio: ntfy.sh (gratis, app para Android/iPhone). Cada persona se suscribe a su "tema" secreto
+   y Apps Script le publica ahí a la hora elegida. Funciona con el celular bloqueado y sin abrir el sitio. */
+var NTFY_SERVIDOR_ = 'https://ntfy.sh';
+var NOTIF_TIPOS_ = ['carta', 'adviento', 'fechas', 'respuesta', 'anual'];
+function notifServidor_(cfg) { var u = String((cfg || leerConfig_()).notif_servidor || NTFY_SERVIDOR_).replace(/\/+$/, ''); return /^https:\/\/[\w.\-]+(:\d+)?$/.test(u) ? u : NTFY_SERVIDOR_; }
+function notifTipos_() { var v = leerConfig_().notif_tipos; if (v === undefined || v === '') return NOTIF_TIPOS_.slice(); return String(v) === '-' ? [] : String(v).split(',').filter(function (x) { return NOTIF_TIPOS_.indexOf(x) >= 0; }); }
+function notifTipoOn_(t) { return esVerdadero_(leerConfig_().notif_activo) && notifTipos_().indexOf(t) >= 0; }
+function notifTema_(rol) {
+  var k = 'notif_tema_' + rol, cfg = leerConfig_(), t = String(cfg[k] || '');
+  if (!/^[A-Za-z0-9_\-]{12,64}$/.test(t)) { t = 'rincon-' + (rol === 'yo' ? 'a' : 'b') + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 20); escribirConfig_(k, t); }
+  return t;
+}
+function notifPublico_(cfg) { try { return esVerdadero_(cfg.notif_activo) ? { tema: notifTema_('ella'), servidor: notifServidor_(cfg) } : null; } catch (e) { return null; } }
+/** Publica una notificación en el tema de esa persona (rol 'yo' | 'ella' | 'ambos'). */
+function ntfy_(rol, titulo, mensaje, click) {
+  if (rol === 'ambos') { return ntfy_('yo', titulo, mensaje, click) + ntfy_('ella', titulo, mensaje, click); }
+  var cfg = leerConfig_(), cuerpo = { topic: notifTema_(rol), title: String(titulo).slice(0, 120), message: String(mensaje).slice(0, 900), tags: ['heart'], priority: 3 };
+  if (click) { cuerpo.click = click; }
+  var op = { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true };
+  var tok = String(cfg.notif_token || '').trim(); if (tok) op.headers = { Authorization: 'Bearer ' + tok };
+  var c = 0, cuerpoErr = '';
+  for (var i = 0; i < 3; i++) {                       // 429 = ntfy.sh limita por IP (Google comparte IPs): reintenta con pausa
+    var resp = UrlFetchApp.fetch(notifServidor_(cfg), op); c = resp.getResponseCode(); cuerpoErr = String(resp.getContentText() || '').replace(/\s+/g, ' ').slice(0, 160);
+    if (c !== 429 && c < 500) break;
+    Utilities.sleep(2500 * (i + 1));
+  }
+  if (c < 200 || c >= 300) throw new Error('ntfy ' + c + (tok ? ' [con token] ' : ' [sin token] ') + cuerpoErr);
+  return 1;
+}
+function notifPlantilla_(clave, defecto, vars) {
+  var t = String(leerConfig_()[clave] || defecto);
+  Object.keys(vars).forEach(function (k) { t = t.split('{' + k + '}').join(vars[k]); });
+  return t;
+}
+function notifLeer_() {
+  var cfg = leerConfig_(), srv = notifServidor_(cfg);
+  return { ok: true, activo: esVerdadero_(cfg.notif_activo), servidor: srv, hora: Number(cfg.notif_hora) >= 0 && cfg.notif_hora !== '' ? Number(cfg.notif_hora) : 8, tipos: notifTipos_(),
+    temas: { yo: notifTema_('yo'), ella: notifTema_('ella') },
+    token_puesto: !!String(cfg.notif_token || '').trim(), push: pushEstado_(cfg), txt_carta: String(cfg.notif_txt_carta || ''), txt_adviento: String(cfg.notif_txt_adviento || ''), txt_fechas: String(cfg.notif_txt_fechas || ''),
+    defecto: { carta: NOTIF_TXT_CARTA_, adviento: NOTIF_TXT_ADV_, fechas: NOTIF_TXT_FECHAS_ }, sitio: sitioUrl_() };
+}
+var NOTIF_TXT_CARTA_ = 'Hoy te escribí algo: «{titulo}». Ábrela cuando quieras, mi amor.';
+var NOTIF_TXT_ADV_ = 'Hoy se abre la ventana {dia} del calendario de adviento 🎄';
+var NOTIF_TXT_FECHAS_ = '{titulo} — {cuando}';
+function notifGuardar_(d) {
+  var tipos = Array.isArray(d.tipos) ? d.tipos.filter(function (x) { return NOTIF_TIPOS_.indexOf(x) >= 0; }) : null;
+  if (typeof d.activo === 'boolean') escribirConfig_('notif_activo', d.activo ? 'TRUE' : 'FALSE');
+  if (tipos) escribirConfig_('notif_tipos', tipos.length ? tipos.join(',') : '-');
+  ['txt_carta', 'txt_adviento', 'txt_fechas'].forEach(function (k) { if (typeof d[k] === 'string') escribirConfig_('notif_' + k, texto_(d[k], 200)); });
+  if (typeof d.servidor === 'string' && /^https:\/\/[\w.\-]+(:\d+)?$/.test(d.servidor.replace(/\/+$/, ''))) escribirConfig_('notif_servidor', d.servidor.replace(/\/+$/, ''));
+  if (typeof d.token === 'string') { var tk = d.token.trim(); if (tk && !/^[A-Za-z0-9_\-]{8,80}$/.test(tk)) return { ok: false, error: 'datos' }; escribirConfig_('notif_token', tk); }
+  if (d.hora !== undefined && d.hora !== null) {
+    var h = Number(d.hora); if (!(h >= 0 && h <= 23)) return { ok: false, error: 'datos' };
+    var cambio = String(leerConfig_().notif_hora) !== String(h); escribirConfig_('notif_hora', String(h));
+    if (cambio) { try { instalarTrigger_(); } catch (x) { return { ok: false, error: 'permisos' }; } }
+  }
+  CacheService.getScriptCache().remove('hub_v1');
+  registrar_('notif_guardar', 'ok');
+  return notifLeer_();
+}
+function notifPrueba_(d) {
+  var rol = d.rol === 'ella' ? 'ella' : 'yo', canal = d.canal === 'ntfy' ? 'ntfy' : 'push';
+  var t = '💌 Prueba de Nuestro Rincón', m = 'Si ves esto, los avisos funcionan. Te amo ❤️';
+  if (canal === 'push') {
+    if (!fcmListo_()) return { ok: false, error: 'envio', detalle: 'Firebase todavía no está configurado.' };
+    var r; try { r = pushEnviar_(rol, t, m, sitioUrl_()); } catch (x) { registrar_('notif_prueba', 'ERROR: ' + x); return { ok: false, error: 'envio', detalle: String(x).slice(0, 260) }; }
+    if (!r.dispositivos) return { ok: false, error: 'envio', detalle: 'Ningún celular activó los avisos todavía (' + (rol === 'ella' ? 'de ella' : 'tuyos') + '). Abre la app instalada y toca «Activar avisos en este celular».' };
+    if (!r.enviados) return { ok: false, error: 'envio', detalle: r.errores[0] || 'Los celulares registrados ya no existen; actívalos de nuevo.' };
+    return { ok: true, enviados: r.enviados, dispositivos: r.dispositivos };
+  }
+  try { ntfy_(rol, t, m, sitioUrl_()); } catch (x2) { registrar_('notif_prueba', 'ERROR: ' + x2); return { ok: false, error: 'envio', detalle: String(x2).slice(0, 260) }; }
+  return { ok: true };
+}
+function notifRegenerar_(d) { var rol = d.rol === 'ella' ? 'ella' : 'yo'; escribirConfig_('notif_tema_' + rol, ''); notifTema_(rol); CacheService.getScriptCache().remove('hub_v1'); return notifLeer_(); }
+
+// ---------------- v16: avisos push a la app instalada (Firebase Cloud Messaging, API HTTP v1) ----------------
+/* Cada celular se registra con un "token" de Firebase (hoja PUSH). A la hora elegida Apps Script firma un JWT con la
+   cuenta de servicio (guardada en las Propiedades del script, nunca en la hoja) y envía el aviso a esos tokens. */
+var HOJA_PUSH = 'PUSH', CAB_PUSH = ['token', 'rol', 'creado', 'ultimo', 'agente'];
+var FCM_MAX_POR_ROL_ = 6;
+function fcmSA_() { try { var j = JSON.parse(PropertiesService.getScriptProperties().getProperty('FCM_SA') || ''); return j && j.private_key && j.client_email && j.project_id ? j : null; } catch (e) { return null; } }
+function fcmWeb_(cfg) { var j = {}; try { j = JSON.parse(String((cfg || leerConfig_()).fb_web || '{}')); } catch (e) {} return j && typeof j === 'object' ? j : {}; }
+function fcmListo_(cfg) { cfg = cfg || leerConfig_(); var w = fcmWeb_(cfg); return !!(w.apiKey && w.projectId && w.messagingSenderId && w.appId && String(cfg.fb_vapid || '').length > 40 && fcmSA_()); }
+/** Lo que necesita el navegador (son datos públicos por naturaleza; la cuenta de servicio NUNCA sale de aquí). */
+function pushPublico_(cfg) {
+  try { if (!esVerdadero_(cfg.notif_activo) || !fcmListo_(cfg)) return null; var w = fcmWeb_(cfg); return { web: { apiKey: w.apiKey, authDomain: w.authDomain || '', projectId: w.projectId, messagingSenderId: w.messagingSenderId, appId: w.appId }, vapid: String(cfg.fb_vapid) }; } catch (e) { return null; }
+}
+function pushFilas_() { hojaAuto_(HOJA_PUSH, CAB_PUSH); return filas_(HOJA_PUSH).filter(function (r) { return r[0]; }); }
+function pushConteo_() { var c = { yo: 0, ella: 0 }; try { pushFilas_().forEach(function (r) { if (c[r[1]] !== undefined) c[r[1]]++; }); } catch (e) {} return c; }
+function fcmAccessToken_() {
+  var cache = CacheService.getScriptCache(), t = cache.get('fcm_at'); if (t) return t;
+  var sa = fcmSA_(); if (!sa) throw new Error('falta la cuenta de servicio de Firebase');
+  var now = Math.floor(Date.now() / 1000);
+  var w = function (x) { return String(x).replace(/=+$/, ''); };
+  var head = w(Utilities.base64EncodeWebSafe(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  var claim = w(Utilities.base64EncodeWebSafe(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })));
+  var sig = w(Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key)));
+  var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }, muteHttpExceptions: true });
+  var j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+  if (r.getResponseCode() !== 200 || !j.access_token) throw new Error('Google no aceptó la cuenta de servicio (' + r.getResponseCode() + ' ' + String(j.error_description || j.error || '').slice(0, 80) + ')');
+  cache.put('fcm_at', j.access_token, Math.max(60, Math.min(3000, Number(j.expires_in || 3600) - 300)));
+  return j.access_token;
+}
+/** Envía a un token. Devuelve 'ok' | 'muerto' (el celular ya no existe: se borra) | texto de error. */
+function fcmEnviarA_(token, titulo, mensaje, click) {
+  var sa = fcmSA_(), at = fcmAccessToken_();
+  var cuerpo = { message: { token: token, data: { titulo: String(titulo).slice(0, 120), mensaje: String(mensaje).slice(0, 900), url: String(click || '') }, webpush: { headers: { Urgency: 'high', TTL: '86400' } } } };
+  var r = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + at }, payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+  var c = r.getResponseCode(); if (c >= 200 && c < 300) return 'ok';
+  var txt = String(r.getContentText() || ''); if (c === 401) CacheService.getScriptCache().remove('fcm_at');
+  if (c === 404 || /UNREGISTERED|registration-token-not-registered/.test(txt) || (c === 400 && /INVALID_ARGUMENT/.test(txt) && /token/i.test(txt))) return 'muerto';
+  return 'FCM ' + c + ' ' + txt.replace(/\s+/g, ' ').slice(0, 160);
+}
+/** Envía a todos los celulares de ese rol. Devuelve { enviados, dispositivos, errores[] }. */
+function pushEnviar_(rol, titulo, mensaje, click) {
+  var out = { enviados: 0, dispositivos: 0, errores: [] };
+  if (!fcmListo_()) { out.errores.push('Firebase no está configurado'); return out; }
+  var sh = hojaAuto_(HOJA_PUSH, CAB_PUSH), v = sh.getDataRange().getValues(), borrar = [];
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][1]) !== rol || !v[i][0]) continue;
+    out.dispositivos++;
+    var res; try { res = fcmEnviarA_(String(v[i][0]), titulo, mensaje, click); } catch (x) { res = String(x).slice(0, 200); }
+    if (res === 'ok') out.enviados++; else if (res === 'muerto') borrar.push(i + 1); else out.errores.push(res);
+  }
+  borrar.reverse().forEach(function (f) { try { sh.deleteRow(f); } catch (e) {} });
+  return out;
+}
+/** Aviso por los canales activos (push de la app y/o ntfy). Nunca lanza error: lo anota en la bitácora. Devuelve cuántos celulares lo recibieron. */
+function avisar_(rol, titulo, mensaje, click) {
+  if (rol === 'ambos') return avisar_('yo', titulo, mensaje, click) + avisar_('ella', titulo, mensaje, click);
+  var cfg = leerConfig_(), n = 0, canal = canalAvisos_(cfg);
+  if (canal !== 'ntfy' && fcmListo_(cfg)) { try { var r = pushEnviar_(rol, titulo, mensaje, click); n += r.enviados; if (r.errores.length) registrar_('push', 'ERROR: ' + r.errores[0]); } catch (x) { registrar_('push', 'ERROR: ' + x); } }
+  if (canal !== 'push') { try { n += ntfy_(rol, titulo, mensaje, click); } catch (x2) { registrar_('ntfy', 'ERROR: ' + x2); } }
+  return n;
+}
+function canalAvisos_(cfg) { var c = String((cfg || leerConfig_()).notif_canal || ''); if (c === 'push' || c === 'ntfy' || c === 'ambos') return c; return fcmListo_(cfg) ? 'push' : 'ntfy'; }
+/** Público: un celular registra (o actualiza) su token. */
+function pushRegistrar_(d) {
+  var token = String(d.token || ''), rol = d.rol === 'yo' ? 'yo' : 'ella';
+  if (!/^[\w\-:.]{40,400}$/.test(token)) return { ok: false, error: 'datos' };
+  if (!limitar_('push_reg', 40, 3600)) return { ok: false, error: 'limite' };
+  if (!fcmListo_()) return { ok: false, error: 'no_configurado' };
+  var sh = hojaAuto_(HOJA_PUSH, CAB_PUSH), v = sh.getDataRange().getValues(), ahora = marca_(), ag = texto_(d.agente, 60);
+  for (var i = 1; i < v.length; i++) if (String(v[i][0]) === token) { sh.getRange(i + 1, 2).setValue(rol); sh.getRange(i + 1, 4).setValue(ahora); return { ok: true, rol: rol, nuevo: false }; }
+  var propios = []; for (var k = 1; k < v.length; k++) if (String(v[k][1]) === rol) propios.push(k + 1);
+  while (propios.length >= FCM_MAX_POR_ROL_) { sh.deleteRow(propios.shift()); propios = propios.map(function (f) { return f - 1; }); }   // se descartan los más viejos
+  sh.appendRow([token, rol, ahora, ahora, ag]);
+  return { ok: true, rol: rol, nuevo: true };
+}
+function pushQuitar_(d) {
+  var token = String(d.token || ''); if (!token) return { ok: true };
+  var sh = hojaAuto_(HOJA_PUSH, CAB_PUSH), v = sh.getDataRange().getValues();
+  for (var i = v.length - 1; i >= 1; i--) if (String(v[i][0]) === token) sh.deleteRow(i + 1);
+  return { ok: true };
+}
+/** Admin: guarda la configuración web de Firebase, la clave VAPID y la cuenta de servicio. Acepta el texto tal cual lo da Firebase. */
+function pushGuardar_(d) {
+  var props = PropertiesService.getScriptProperties();
+  if (typeof d.web === 'string' && d.web.trim()) {
+    var w = {}; ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach(function (k) { var m = d.web.match(new RegExp('["\']?' + k + '["\']?\\s*:\\s*["\']([^"\']+)["\']')); if (m) w[k] = m[1].trim(); });
+    if (!w.apiKey || !w.projectId || !w.messagingSenderId || !w.appId) return { ok: false, error: 'datos', detalle: 'Faltan datos en la configuración web (apiKey, projectId, messagingSenderId y appId).' };
+    escribirConfig_('fb_web', JSON.stringify(w));
+  }
+  if (typeof d.vapid === 'string' && d.vapid.trim()) { var vp = d.vapid.trim(); if (!/^[\w\-]{60,120}$/.test(vp)) return { ok: false, error: 'datos', detalle: 'La clave Web Push (VAPID) no parece correcta.' }; escribirConfig_('fb_vapid', vp); }
+  if (typeof d.sa === 'string' && d.sa.trim()) {
+    var sa; try { sa = JSON.parse(d.sa); } catch (e) { return { ok: false, error: 'datos', detalle: 'La clave de cuenta de servicio no es un JSON válido. Pega el archivo completo.' }; }
+    if (!sa || sa.type !== 'service_account' || !sa.private_key || !sa.client_email || !sa.project_id) return { ok: false, error: 'datos', detalle: 'Ese JSON no es una cuenta de servicio de Firebase.' };
+    var wp0 = fcmWeb_().projectId; if (wp0 && wp0 !== sa.project_id) return { ok: false, error: 'datos', detalle: 'La cuenta de servicio es del proyecto «' + sa.project_id + '» y la configuración web es de «' + wp0 + '». Deben ser del mismo proyecto.' };
+    props.setProperty('FCM_SA', JSON.stringify({ type: 'service_account', project_id: sa.project_id, private_key: sa.private_key, client_email: sa.client_email }));
+    CacheService.getScriptCache().remove('fcm_at');
+  }
+  if (typeof d.canal === 'string' && ['push', 'ntfy', 'ambos'].indexOf(d.canal) >= 0) escribirConfig_('notif_canal', d.canal);
+  var web = fcmWeb_(), sa2 = fcmSA_();
+  if (web.projectId && sa2 && sa2.project_id !== web.projectId) return { ok: false, error: 'datos', detalle: 'La cuenta de servicio es del proyecto «' + sa2.project_id + '» y la configuración web es de «' + web.projectId + '». Deben ser del mismo proyecto.' };
+  CacheService.getScriptCache().remove('hub_v1');
+  return notifLeer_();
+}
+function pushBorrarConfig_() {
+  PropertiesService.getScriptProperties().deleteProperty('FCM_SA'); ['fb_web', 'fb_vapid'].forEach(function (k) { escribirConfig_(k, ''); });
+  CacheService.getScriptCache().remove('fcm_at'); CacheService.getScriptCache().remove('hub_v1'); return notifLeer_();
+}
+function pushEstado_(cfg) {
+  var w = fcmWeb_(cfg), sa = fcmSA_();
+  return { listo: fcmListo_(cfg), web: !!w.projectId, vapid: String(cfg.fb_vapid || '').length > 40, sa: !!sa, proyecto: String(w.projectId || (sa && sa.project_id) || ''), cuenta: sa ? String(sa.client_email) : '', dispositivos: pushConteo_(), canal: canalAvisos_(cfg) };
+}
+/** Se llama desde enviarRecordatorios (a la hora configurada): carta del día, adviento, fechas y resumen anual. */
+function notificarDiario_(hoy, enviados, props) {
+  if (!esVerdadero_(leerConfig_().notif_activo)) return;
+  var url = sitioUrl_() + '?intro=1', n = 0, marca = function (k) { if (enviados.indexOf(k) >= 0) return false; enviados.push(k); return true; };
+  if (notifTipoOn_('carta')) {
+    var f = filas_(HOJA_CARTAS).filter(function (r) { return String(r[0]) === hoy && String(r[2]).trim(); })[0];
+    if (f && !cartasBloq_()[hoy] && marca('nt|carta|' + hoy)) { avisar_('ella', '💌 Tu carta de hoy', notifPlantilla_('notif_txt_carta', NOTIF_TXT_CARTA_, { titulo: String(f[1] || 'para ti'), fecha: hoy }), url + '&f=' + hoy); n++; }
+  }
+  if (notifTipoOn_('adviento') && hoy.slice(0, 7) === ADV_ANIO + '-12') {
+    var dia = Number(hoy.slice(8)), a = dia >= 1 && dia <= 24 ? advFilas_()[dia] : null;
+    if (a && !a.bloqueado && (String(a.texto).trim() || String(a.url).trim() || String(a.foto).trim()) && marca('nt|adv|' + hoy)) { avisar_('ella', '🎄 Adviento: ventana ' + dia, notifPlantilla_('notif_txt_adviento', NOTIF_TXT_ADV_, { dia: dia, titulo: String(a.titulo || '') }), sitioUrl_() + 'adviento.html'); n++; }
+  }
+  if (notifTipoOn_('fechas')) {
+    itemsRecordatorio_(leerConfig_(), hoy).forEach(function (it) {
+      var dias = diasEntre_(hoy, it.fecha); if (dias < 0 || (dias !== 0 && dias !== it.antes)) return;
+      if (!marca('nt|f|' + it.id + '|' + it.fecha + '|' + dias)) return;
+      var cuando = dias === 0 ? 'HOY' : dias === 1 ? 'mañana' : 'en ' + dias + ' días';
+      avisar_(it.avisar || 'ambos', '📅 ' + it.titulo, notifPlantilla_('notif_txt_fechas', NOTIF_TXT_FECHAS_, { titulo: it.titulo, cuando: cuando, fecha: it.fecha }), sitioUrl_()); n++;
+    });
+  }
+  if (notifTipoOn_('anual') && hoy.slice(5) === '12-31' && marca('nt|anual|' + hoy)) { avisar_('ambos', '✨ Nuestro año ' + hoy.slice(0, 4), 'Ya está listo el resumen de nuestro año.', sitioUrl_() + 'resumen.html'); n++; }
+  props.setProperty('ENVIADOS', JSON.stringify(enviados.slice(-400)));
+  if (n) registrar_('notif', 'enviadas: ' + n);
+}
+
 // ============================ SOPORTE: bloqueo por página o de todo el sitio ============================
-var PAGINAS_BLOQUEABLES = ['home', 'regalo', 'lugares', 'fotos', 'fechas', 'cartas', 'linea', 'favoritos', 'metas', 'capsulas', 'musica', 'retro'];
+var PAGINAS_BLOQUEABLES = ['home', 'regalo', 'lugares', 'fotos', 'fechas', 'cartas', 'adviento', 'linea', 'favoritos', 'metas', 'capsulas', 'musica', 'retro'];
 function listaPaginas_(v) {
   return String(v == null ? '' : v).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return PAGINAS_BLOQUEABLES.indexOf(x) >= 0; });
 }
 /** admin_entrar: valida la clave para entrar al modo administrador. bloqueo_set: bloquea o activa una página o todo el sitio. */
 function soporte_(accion, d) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) return { ok: false, error: 'ocupado' };
+  var lock = null;                                       // entrar como admin solo valida la clave: sin candado
+  if (accion !== 'admin_entrar') { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' }; }
   try {
     var no = autorizarAdmin_(accion, String(d.clave || ''));
     if (no) return no;
@@ -1172,12 +1654,91 @@ function soporte_(accion, d) {
     registrar_('bloqueo_' + d.alcance, (bloquear ? 'BLOQUEAR ' : 'ACTIVAR ') + (d.pagina || 'sitio'));
     var cfg = leerConfig_();
     return { ok: true, sitio_bloqueado: esVerdadero_(cfg.sitio_bloqueado), paginas_bloqueadas: listaPaginas_(cfg.paginas_bloqueadas), actualizado: ahora };
-  } finally { lock.releaseLock(); }
+  } finally { if (lock) lock.releaseLock(); }
 }
 
 
 // ============================ FASE 5: funciones con interruptor, estado del sistema, metas, cápsulas, música, aniversarios ============================
-var VERSION_SITIO = 'v14';
+// ============================ FIREBASE (plan gratis): cartas rápidas + visto/no visto ============================
+// Apps Script sigue siendo la fuente de verdad (hoja CARTAS). Cada cambio se COPIA a Firestore para que la web cargue rápido.
+// Se usa la misma cuenta de servicio que las notificaciones (propiedad FCM_SA). Si algo falla, la web usa Apps Script como antes.
+function fbToken_() {
+  var cache = CacheService.getScriptCache(), t = cache.get('fb_at_ds'); if (t) return t;
+  var sa = fcmSA_(); if (!sa) throw new Error('falta la cuenta de servicio de Firebase');
+  var now = Math.floor(Date.now() / 1000), w = function (x) { return String(x).replace(/=+$/, ''); };
+  var head = w(Utilities.base64EncodeWebSafe(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  var claim = w(Utilities.base64EncodeWebSafe(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })));
+  var sig = w(Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key)));
+  var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }, muteHttpExceptions: true });
+  var j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+  if (r.getResponseCode() !== 200 || !j.access_token) throw new Error('Google no aceptó la cuenta de servicio para Firestore (' + r.getResponseCode() + ')');
+  cache.put('fb_at_ds', j.access_token, Math.max(60, Math.min(3000, Number(j.expires_in || 3600) - 300)));
+  return j.access_token;
+}
+function fsDb_() { return 'projects/' + encodeURIComponent(fcmSA_().project_id) + '/databases/(default)/documents'; }
+function fsVal_(v) {
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fsVal_) } };
+  if (v && typeof v === 'object') { var f = {}; Object.keys(v).forEach(function (k) { f[k] = fsVal_(v[k]); }); return { mapValue: { fields: f } }; }
+  if (typeof v === 'number') return { integerValue: String(Math.round(v)) };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  return { stringValue: String(v == null ? '' : v) };
+}
+/** Aplica escrituras [{set:{ruta, campos}} | {del:ruta}] en lotes de 400. */
+function fsCommit_(ops) {
+  var db = fsDb_(), tok = fbToken_();
+  for (var i = 0; i < ops.length; i += 400) {
+    var writes = ops.slice(i, i + 400).map(function (o) {
+      if (o.del) return { 'delete': db + '/' + o.del };
+      var f = {}; Object.keys(o.campos).forEach(function (k) { f[k] = fsVal_(o.campos[k]); });
+      return { update: { name: db + '/' + o.set, fields: f } };
+    });
+    var r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + db + ':commit', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + tok }, payload: JSON.stringify({ writes: writes }), muteHttpExceptions: true });
+    if (r.getResponseCode() >= 300) { if (r.getResponseCode() === 401) CacheService.getScriptCache().remove('fb_at_ds'); throw new Error('Firestore ' + r.getResponseCode() + ' ' + String(r.getContentText()).replace(/\s+/g, ' ').slice(0, 200)); }
+  }
+}
+/** Copia las cartas a Firestore: solo las escritas y NO bloqueadas (las demás se borran de allí). */
+function fbSincronizarCartas_() {
+  if (!fcmSA_()) return { ok: false, error: 'sin_cuenta' };
+  sembrarCartas_();
+  var hoy = hoy_(), bl = cartasBloq_(), rg = rangoCartas_(), ops = [], disp = [], blq = [];
+  filas_(HOJA_CARTAS).forEach(function (r) {
+    var f = String(r[0]).trim(); if (!fechaOk_(f)) return;
+    var hay = !!String(r[2]).trim();
+    if (hay && bl[f]) blq.push(f);
+    if (hay && !bl[f]) { ops.push({ set: 'cartas/' + f, campos: { titulo: String(r[1] || ''), texto: String(r[2]) } }); if (f <= hoy) disp.push({ fecha: f, titulo: String(r[1] || '') }); }
+    else ops.push({ del: 'cartas/' + f });
+  });
+  disp.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+  ops.push({ set: 'indice/cartas', campos: { dia: hoy, inicio: rg.inicio, fin: rg.fin, bloqueadas: blq.filter(function (f) { return f <= hoy; }), disponibles: disp } });
+  fsCommit_(ops);
+  return { ok: true, cartas: disp.length, escritas: ops.length - 1 };
+}
+function fbSincronizarSeguro_() { try { return fbSincronizarCartas_(); } catch (e) { console.error('firebase: ' + e); registrar_('firebase', 'ERROR: ' + String(e).slice(0, 180)); return { ok: false, error: 'firebase' }; } }
+/** Vistas de las cartas (las escribe la web en Firestore). Devuelve { 'AAAA-MM-DD': {primera, ultima, veces} }. */
+function fbLecturas_() {
+  var out = {}; if (!fcmSA_()) return out;
+  try {
+    var db = fsDb_(), r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + db + ':runQuery', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + fbToken_() }, payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'vistas', allDescendants: true }], limit: 5000 } }), muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return out;
+    JSON.parse(r.getContentText()).forEach(function (x) {
+      if (!x.document) return;
+      var m = /\/lecturas\/(\d{4}-\d{2}-\d{2})\/vistas\//.exec(x.document.name); if (!m) return;
+      var t = x.document.fields && x.document.fields.t && x.document.fields.t.timestampValue; if (!t) return;
+      var s = Utilities.formatDate(new Date(t), ZONA, "yyyy-MM-dd'T'HH:mm:ssXXX"), o = out[m[1]] || (out[m[1]] = { primera: s, ultima: s, veces: 0 });
+      o.veces++; if (s < o.primera) o.primera = s; if (s > o.ultima) o.ultima = s;
+    });
+  } catch (e) { console.error('fbLecturas: ' + e); }
+  return out;
+}
+/** EJECUTAR UNA VEZ desde el editor: copia todas las cartas a Firestore y deja un aviso diario a las 12:05 a.m. */
+function fbConfigurarYSincronizar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'fbSincronizarDiario') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('fbSincronizarDiario').timeBased().atHour(0).nearMinute(5).everyDays(1).inTimezone(ZONA).create();
+  var r = fbSincronizarCartas_(); registrar_('firebase', 'sincronizado: ' + JSON.stringify(r)); console.log(JSON.stringify(r)); return r;
+}
+function fbSincronizarDiario() { fbSincronizarSeguro_(); }
+
+var VERSION_SITIO = 'v16.3';
 var HOJA_METAS = 'METAS', HOJA_CAPSULAS = 'CAPSULAS', HOJA_CANCIONES = 'CANCIONES', HOJA_ANIV = 'ANIVERSARIOS';
 var CAB_METAS = ['id', 'texto', 'hecha', 'fecha_hecha', 'nota', 'orden', 'creado'];
 var CAB_CAPS = ['id', 'autor', 'titulo', 'texto', 'abre', 'creado'];
@@ -1185,7 +1746,7 @@ var CAB_CAN = ['id', 'titulo', 'artista', 'url', 'fecha', 'nota'];
 var CAB_ANIV = ['n', 'titulo', 'texto'];
 
 /** Interruptores (sí/no) de cada función. Se guardan en CONFIGURACION como fn_<nombre>. */
-var FN_DEFECTO = { estado: true, validar: true, correo_carta: false, hace_anio: true, por_visitar: true, metas: true, capsulas: true, musica: true, retro: true, album: true, aniv_mes: true, temas: true, barra: true };
+var FN_DEFECTO = { estado: true, validar: true, correo_carta: false, hace_anio: true, por_visitar: true, metas: true, capsulas: true, musica: true, retro: true, album: true, aniv_mes: true, temas: true, barra: true, feedback: true, lecturas: true, adviento: true, respuestas: true, resumen: true, intro_calendario: true, intro_final: true, regalo_calendario: false, contador: true, tarjeta_fechas: true, tarjeta_sorpresa: true };
 function funciones_(cfg) {
   var o = {};
   Object.keys(FN_DEFECTO).forEach(function (k) {
@@ -1332,9 +1893,9 @@ function anivGuardar_(d) {
 
 // ---------------- CARTA DEL DÍA POR CORREO (el texto va dentro del correo; sin enlaces) ----------------
 function cartaDeHoy_(hoy, ultima) {
-  var f = filas_(HOJA_CARTAS), mejor = null;
+  var f = filas_(HOJA_CARTAS), mejor = null, bl = cartasBloq_();
   for (var i = 0; i < f.length; i++) {
-    if (!fechaOk_(f[i][0]) || !String(f[i][2]).trim()) continue;
+    if (!fechaOk_(f[i][0]) || !String(f[i][2]).trim() || bl[f[i][0]]) continue;
     if (f[i][0] === hoy) return { fecha: f[i][0], titulo: f[i][1], texto: f[i][2] };
     if (ultima && f[i][0] < hoy && (!mejor || f[i][0] > mejor.fecha)) mejor = { fecha: f[i][0], titulo: f[i][1], texto: f[i][2] };
   }
@@ -1470,6 +2031,17 @@ function sistemaReparar_() {
     });
     if (cambio) rg2.setValues(out2);
   });
+  // 3) CONFIGURACION: columna de valores como texto (fecha_inicio, fecha_conocernos...) y fechas ya convertidas devueltas a AAAA-MM-DD
+  var cf = ss.getSheetByName(HOJA_CONFIG);
+  if (cf && cf.getLastRow() > 1) {
+    var nc = cf.getLastRow() - 1, rgc = cf.getRange(2, 2, nc, 1), rawc = rgc.getValues(), outc = [], camb = false;
+    cf.getRange('B:B').setNumberFormat('@');
+    rawc.forEach(function (r) {
+      var esFecha = Object.prototype.toString.call(r[0]) === '[object Date]';
+      if (esFecha) { camb = true; cont++; outc.push([valorCfg_(r[0])]); } else outc.push([r[0] === true ? 'TRUE' : r[0] === false ? 'FALSE' : String(r[0])]);
+    });
+    if (camb) rgc.setValues(outc);
+  }
   CacheService.getScriptCache().remove('hub_v1');
   registrar_('sistema_reparar', 'OK: ' + cont + ' cambio(s)');
   return { ok: true, reparados: cont };
