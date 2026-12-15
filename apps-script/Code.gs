@@ -74,6 +74,8 @@ function doGet(e) {
     if (accion === 'hub') return json_(hubPublico_());
     if (accion === 'cartas_dias') return json_(cartasDias_());
     if (accion === 'carta_dia') return json_(cartaDia_(String(e.parameter.fecha || '')));
+    if (accion === 'adviento') return json_(adviento_(false));
+    if (accion === 'adviento_dia') return json_(adviento_dia_(e.parameter.dia, false));
     if (accion === 'ir') return irAlSitio_();
     if (accion === 'capsula_abrir') return json_(capsulaAbrir_(String(e.parameter.id || '')));
     if (accion === 'aniv_carta') return json_(anivCarta_(e.parameter.n));
@@ -511,7 +513,7 @@ function mapaResolver_(d) {
 
 var ACCIONES_HUB_ADMIN = { foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
   fecha_guardar: 1, fecha_borrar: 1, correos_guardar: 1, correos_leer: 1, correo_prueba: 1, recordatorios_activar: 1,
-  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, lecturas_listar: 1, carta_bloqueo: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
+  carta_guardar: 1, carta_leer: 1, cartas_importar: 1, lecturas_listar: 1, carta_bloqueo: 1, adviento_listar: 1, adviento_leer: 1, adviento_guardar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
   meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1 };
 var ACCIONES_HUB_PUBLICAS = { carta_leida: 1, fav: 1, correo_set: 1, pend_nota: 1, pend_foto: 1, meta_toggle: 1, capsula_crear: 1 };
 
@@ -544,6 +546,9 @@ function hubPost_(accion, d) {
     else if (accion === 'carta_leer') r = cartaLeer_(d);
     else if (accion === 'cartas_importar') r = cartasImportar_(d);
     else if (accion === 'lecturas_listar') return lecturasListar_();
+    else if (accion === 'adviento_listar') return adviento_(true);
+    else if (accion === 'adviento_leer') return adviento_dia_(d.dia, true);
+    else if (accion === 'adviento_guardar') r = adviento_guardar_(d);
     else if (accion === 'carta_bloqueo') r = cartaBloqueo_(d);
     else if (accion === 'pend_listar') r = pendListar_();
     else if (accion === 'pend_aprobar') r = pendAprobar_(d);
@@ -707,6 +712,53 @@ function cartaDia_(fecha) {
   }
   return { ok: true, vacia: true, fecha: fecha, hoy: hoy };
 }
+/* ---------- CALENDARIO DE ADVIENTO: 24 ventanas (1–24 de diciembre de 2026) ---------- */
+var HOJA_ADV = 'ADVIENTO', CAB_ADV = ['dia', 'tipo', 'titulo', 'texto', 'url', 'foto', 'bloqueado'];
+var ADV_TIPOS_ = ['recuerdo', 'voz', 'salida', 'musica', 'plan', 'carta'], ADV_ANIO = '2026-12-';
+function advFila_(n) {
+  var f = filasAuto_(HOJA_ADV, CAB_ADV);
+  for (var i = 0; i < f.length; i++) if (Number(f[i][0]) === n) return { dia: n, tipo: f[i][1] || 'carta', titulo: f[i][2], texto: f[i][3], url: f[i][4], foto: f[i][5], bloqueado: String(f[i][6]).toLowerCase() === 'true' };
+  return { dia: n, tipo: 'carta', titulo: '', texto: '', url: '', foto: '', bloqueado: false };
+}
+function advLlena_(r) { return !!(String(r.titulo).trim() || String(r.texto).trim() || String(r.url).trim() || String(r.foto).trim()); }
+/** Estados: abierto (ya se puede ver) · cerrado (aún no llega su día) · bloqueado (a mano) · pronto (sin contenido). El contenido nunca viaja en el listado. */
+function adviento_(admin) {
+  var hoy = hoy_(), por = {}, dias = [];
+  filasAuto_(HOJA_ADV, CAB_ADV).forEach(function (f) { por[Number(f[0])] = { tipo: f[1] || 'carta', llena: advLlena_({ titulo: f[2], texto: f[3], url: f[4], foto: f[5] }), bloqueado: String(f[6]).toLowerCase() === 'true' }; });
+  for (var n = 1; n <= 24; n++) {
+    var r = por[n], fecha = ADV_ANIO + (n < 10 ? '0' : '') + n, st;
+    if (!r || !r.llena) st = 'pronto';
+    else if (r.bloqueado) st = 'bloqueado';
+    else if (hoy < fecha) st = 'cerrado';
+    else st = 'abierto';
+    var o = { dia: n, estado: st };
+    if (r && r.llena && (st === 'abierto' || admin)) o.tipo = r.tipo;
+    dias.push(o);
+  }
+  return { ok: true, hoy: hoy, dias: dias };
+}
+function adviento_dia_(dia, admin) {
+  var n = Number(dia);
+  if (!(n >= 1 && n <= 24) || n !== Math.floor(n)) return { ok: false, error: 'datos' };
+  var r = advFila_(n), hoy = hoy_(), fecha = ADV_ANIO + (n < 10 ? '0' : '') + n;
+  if (admin) return Object.assign({ ok: true }, r);
+  if (!advLlena_(r)) return { ok: true, pronto: true };
+  if (r.bloqueado) return { ok: true, bloqueado: true };
+  if (hoy < fecha) return { ok: true, cerrado: true };
+  return { ok: true, dia: n, tipo: r.tipo, titulo: r.titulo, texto: r.texto, url: r.url, foto: r.foto };
+}
+function adviento_guardar_(d) {
+  var n = Number(d.dia);
+  if (!(n >= 1 && n <= 24) || n !== Math.floor(n)) return { ok: false, error: 'datos' };
+  var tipo = ADV_TIPOS_.indexOf(String(d.tipo)) >= 0 ? String(d.tipo) : 'carta';
+  var url = texto_(d.url, 900), foto = texto_(d.foto, 200);
+  if (url && !/^https:\/\//.test(url)) return { ok: false, error: 'url' };
+  if (foto && !archivoOk_(foto)) return { ok: false, error: 'datos' };
+  var fila = [n, tipo, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 3000), url, foto, d.bloqueado === true ? 'true' : 'false'];
+  upsertFila_(hojaAuto_(HOJA_ADV, CAB_ADV), n, fila);
+  return { ok: true };
+}
+
 /* ---------- LECTURAS: cuándo abrió ella cada carta diaria (la ve el administrador) ---------- */
 var HOJA_LECT = 'LECTURAS', CAB_LECT = ['fecha', 'primera', 'ultima', 'veces'];
 /** Fechas de cartas bloqueadas a mano por el administrador (clave cartas_bloqueadas en CONFIGURACION). */
