@@ -43,9 +43,11 @@
   const startUTC = () => (EXP() ? EXP().START_UTC : Date.UTC(2026, 10, 11));
   const lastUTC = () => (EXP() ? EXP().LAST_UTC : Date.UTC(2026, 11, 12));
   const todayUTC = () => (EXP() ? EXP().todayES() : fallbackToday());
-  /* ¿Hoy es el día de la sorpresa (12/12)? Después de ese día la carta queda como recuerdo. */
-  const isSpecialDay = () => todayUTC() === lastUTC();
-  const isAfterSpecial = () => todayUTC() > lastUTC();
+  /* ¿Hoy corresponde a la carta final (12/12 o posterior)? */
+  const isSpecialDay = () => todayUTC() >= lastUTC();
+  /* El bloqueo con candado solo vive el propio 12/12. Del 13/12 en adelante la carta del 12 es un RECUERDO
+     (se abre desde el botón 💝 o el historial) y el regalo sigue con las cartas diarias. */
+  const isLockDay = () => todayUTC() === lastUTC();
 
   /* ---------------------------------------------------------------------
      Estado del 12 (en memoria: se conserva si se pierde la conexión)
@@ -120,7 +122,7 @@
     if (typeof j.actualizado === 'string') S.actualizado = j.actualizado;
     if (typeof j.sitio_bloqueado === 'boolean') setSiteBlock(blk(j));
     S.offline = false;
-    if (isSpecialDay()) {
+    if (isLockDay()) {
       if (S.habilitado) { stopPolling(); unlockAnimated(); }
       else { if (was === true) cartaCache = null; showLock(); setSub(''); startPolling(); }
     }
@@ -134,7 +136,7 @@
     catch (e) {
       S.offline = true;
       backoff = Math.min(backoff ? backoff * 2 : POLL_MS, POLL_MAX_MS);
-      if (isSpecialDay() && !S.habilitado) setSub(e && e.code === 'sin-url' ? '' : 'Sin conexión · reintentando…');
+      if (isLockDay() && !S.habilitado) setSub(e && e.code === 'sin-url' ? '' : 'Sin conexión · reintentando…');
       renderAdminBox();
     }
     if (polling) schedule();
@@ -196,7 +198,10 @@
   }
 
   function initLock() {
-    if (!isSpecialDay()) return;      // los demás días no hay nada que bloquear
+    if (!isLockDay()) {               // los demás días no hay nada que bloquear
+      if (isSpecialDay() && APPS_SCRIPT_URL) pollOnce();   // después del 12/12: una sola consulta, para saber si el recuerdo está habilitado
+      return;
+    }
     showLock();                       // por defecto BLOQUEADO hasta que el servidor confirme lo contrario
     if (!APPS_SCRIPT_URL) return;
     startPolling(); pollOnce();
@@ -353,7 +358,6 @@
     const paper = $('r12-paper'); paper.innerHTML = '';
     const bl = document.createElement('div'); bl.className = 'r12-bloom'; bl.setAttribute('aria-hidden', 'true');
     bl.innerHTML = ROSE_HEAD.replace(/rg(\d)/g, 'hA$1') + ROSE_HEAD.replace(/rg(\d)/g, 'hB$1'); paper.appendChild(bl);
-    if (isAfterSpecial()) { const mb = document.createElement('div'); mb.className = 'r12-memory'; mb.textContent = 'Recuerdo del 12 de diciembre'; paper.appendChild(mb); }
     const h = document.createElement('h2'); h.className = 'r12-title'; h.textContent = data.titulo || 'Quizá...'; paper.appendChild(h);
     const ps = data.parrafos || [];
     ps.forEach((txt, i) => {
@@ -422,25 +426,12 @@
 
   async function loadCarta() {
     if (cartaCache) return cartaCache;
-    try {
-      const j = await api('GET', { action: 'carta' });
-      if (j && j.ok === true && j.habilitado_12 !== false && Array.isArray(j.parrafos) && j.parrafos.length) {
-        cartaCache = { titulo: String(j.titulo || ''), parrafos: j.parrafos.map(String), cierre: String(j.cierre || '') };
-        return cartaCache;
-      }
-    } catch (e) {
-      if (!isAfterSpecial()) throw e;
-    }
-    // Recuerdo: si el servidor ya la cerró, usamos el texto guardado en la página.
-    const E = EXP();
-    if (isAfterSpecial() && E && E.carta12) {
-      const m = E.carta12();
-      if (m && m.parrafos && m.parrafos.length) {
-        cartaCache = { titulo: String(m.titulo || 'Recuerdo del 12/12'), parrafos: m.parrafos.map(String), cierre: String(m.cierre || '') };
-        return cartaCache;
-      }
-    }
-    const e = new Error('bloqueado'); e.code = 'bloqueado'; throw e;
+    const j = await api('GET', { action: 'carta' });
+    if (!j || j.ok !== true) { const e = new Error('formato'); e.code = 'json'; throw e; }
+    if (j.habilitado_12 !== true) { const e = new Error('bloqueado'); e.code = 'bloqueado'; throw e; }
+    if (!Array.isArray(j.parrafos) || !j.parrafos.length) { const e = new Error('vacio'); e.code = 'json'; throw e; }
+    cartaCache = { titulo: String(j.titulo || ''), parrafos: j.parrafos.map(String), cierre: String(j.cierre || '') };
+    return cartaCache;
   }
 
   async function openStage() {
@@ -450,8 +441,6 @@
     lastFocus = document.activeElement;
     const again = openedOnce && !!cartaCache;
     st.classList.toggle('again', again);
-    st.classList.toggle('memory', isAfterSpecial());
-    st.setAttribute('aria-label', isAfterSpecial() ? 'Recuerdo de la carta del 12 de diciembre' : 'Carta del 12 de diciembre');
     st.classList.add('on'); st.setAttribute('aria-hidden', 'false');
     $('r12-paper').innerHTML = '';
     startParticles();
@@ -465,7 +454,9 @@
     } catch (e) {
       if (!st.classList.contains('on')) return;
       if (e && e.code === 'bloqueado') {           // el servidor dice que sigue bloqueado: se vuelve a cerrar
-        S.habilitado = false; closeStage(); showLock(); startPolling(); return;
+        S.habilitado = false; closeStage();
+        if (isLockDay()) { showLock(); startPolling(); } else toast('Este recuerdo sigue guardado bajo llave 🔒❤️');
+        return;
       }
       const box = $('r12-paper'); box.style.cssText = 'opacity:1;transform:none;background:none;box-shadow:none';
       box.innerHTML = '<div class="r12-err"><p>No pude traer la carta ahora mismo. Revisa tu conexión e inténtalo de nuevo.</p><button type="button" id="r12-retry">Reintentar</button></div>';
@@ -481,20 +472,49 @@
   }
 
   /* =====================================================================
+     CARTAS DIARIAS (del 13/12 en adelante): el texto de cada día llega del servidor
+     (el de un día futuro NUNCA sale de allí). Comparte caché con la sección «Cartas».
+  ===================================================================== */
+  async function fetchDaily(fecha) {
+    const KEY = 'hub_cartas';
+    try {
+      const j = await api('GET', { action: 'carta_dia', fecha });
+      if (j && j.ok === true) {
+        if (j.bloqueada) return { estado: 'bloqueada', manual: !!j.manual };
+        if (j.vacia) return { estado: 'vacia' };
+        if (j.texto) {
+          try { const cc = JSON.parse(localStorage.getItem(KEY) || '{}'); cc[fecha] = { titulo: j.titulo, texto: j.texto }; localStorage.setItem(KEY, JSON.stringify(cc)); } catch (e) {}
+          return { estado: 'ok', titulo: String(j.titulo || ''), texto: String(j.texto) };
+        }
+      }
+      throw new Error('formato');
+    } catch (e) {
+      try { const g = (JSON.parse(localStorage.getItem(KEY) || '{}'))[fecha]; if (g && g.texto) return { estado: 'ok', titulo: String(g.titulo || ''), texto: String(g.texto), offline: true }; } catch (e2) {}
+      return { estado: 'error' };
+    }
+  }
+
+  /* =====================================================================
      Ganchos que usa el código original
   ===================================================================== */
   window.Romance12 = Object.freeze({
     /* ¿hay que impedir abrir el regalo? (12/12 todavía bloqueado) */
     blocksGift() {
-      if (!isSpecialDay()) return false;
+      if (!isLockDay()) return false;
       if (S.habilitado === true) return false;
       showLock(); return true;
     },
     /* Se llama al intentar abrir la carta del último día. true = ya lo gestiono yo. */
     openSpecial() {
-      if (!isAfterSpecial() && S.habilitado !== true) { toast(S.mensaje || LOCK_TEXT); if (isSpecialDay()) showLock(); return true; }
-      openStage(); return true;
+      if (S.habilitado === true) { openStage(); return true; }
+      if (!isLockDay()) {            // recuerdo del 12/12: si aún no sé el estado, lo consulto antes de decidir
+        const okOrNot = () => { if (S.habilitado === true) openStage(); else toast('Este recuerdo sigue guardado bajo llave 🔒❤️'); };
+        if (S.habilitado === null && APPS_SCRIPT_URL) { toast('Abriendo el recuerdo…', 1600); refreshAdmin().then(okOrNot); } else okOrNot();
+        return true;
+      }
+      toast(S.mensaje || LOCK_TEXT); showLock(); return true;
     },
+    fetchDaily,
     onAdminOpen(isHist) {
       const box = $('r12-box'); if (!box) return;
       box.hidden = !!isHist;

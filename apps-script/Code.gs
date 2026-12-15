@@ -314,7 +314,8 @@ function inicializar() {
   if (fav.getLastRow() === 0) fav.appendRow(['tipo', 'id', 'fecha']);
   fav.getRange('A:C').setNumberFormat('@'); fav.setFrozenRows(1);
   var cfg2 = leerConfig_();
-  if (!('fecha_inicio' in cfg2)) cfg.appendRow(['fecha_inicio', '']);   // formato AAAA-MM-DD
+  if (!('fecha_inicio' in cfg2)) cfg.appendRow(['fecha_inicio', '']);   // formato AAAA-MM-DD · aniversario de novios
+  if (!('fecha_conocernos' in cfg2)) cfg.appendRow(['fecha_conocernos', '']);   // formato AAAA-MM-DD · el día que nos conocimos
 
   // ---- Fase 2: fechas, correos, cartas 2027, pendientes ----
   var fe = obtener(HOJA_FECHAS);
@@ -402,6 +403,7 @@ function hubPublico_() {
   var out = {
     ok: true,
     fecha_inicio: String(cfg.fecha_inicio || ''),
+    fecha_conocernos: String(cfg.fecha_conocernos || ''),
     categorias: filas_(HOJA_CATEGORIAS).map(function (r) { return r[0]; }).filter(String),
     lugares: filasLugares_().filter(function (r) { return r[0]; }).map(function (r) {
       return { id: r[0], nombre: r[1], estado: r[6] === 'por_visitar' ? 'por_visitar' : 'visitado', lat: r[2], lng: r[3], fechas: String(r[4]).split(',').map(function (x) { return x.trim(); }).filter(String), nota: r[5] };
@@ -421,7 +423,7 @@ function hubPublico_() {
     correo_enlace: esVerdadero_(cfg.correo_enlace),
     habilitado_12: esVerdadero_(cfg.habilitado_12),
     fn: funciones_(cfg),
-    tema: ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce'].indexOf(String(cfg.tema)) >= 0 ? String(cfg.tema) : 'auto',
+    tema: ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce', 'rosa', 'lavanda', 'medianoche', 'atardecer', 'esmeralda', 'oceano'].indexOf(String(cfg.tema)) >= 0 ? String(cfg.tema) : 'auto',
     correo_tema: String(cfg.correo_tema || 'oscuro'),
     carta_correo_a: String(cfg.carta_correo_a || 'ella'),
     metas: metasPublicas_(),
@@ -642,10 +644,15 @@ function configGuardar_(d) {
     if (f && !fechaOk_(f)) return { ok: false, error: 'fecha' };
     escribirConfig_('fecha_inicio', f);
   }
+  if ('fecha_conocernos' in d) {
+    var fc = texto_(d.fecha_conocernos, 10);
+    if (fc && !fechaOk_(fc)) return { ok: false, error: 'fecha' };
+    escribirConfig_('fecha_conocernos', fc);
+  }
   if ('aniversarios_correo' in d) escribirConfig_('aniversarios_correo', d.aniversarios_correo ? 'TRUE' : 'FALSE');
   if ('correo_ella_edita' in d) escribirConfig_('correo_ella_edita', d.correo_ella_edita ? 'TRUE' : 'FALSE');
   if (d.fn && typeof d.fn === 'object') Object.keys(d.fn).forEach(function (k) { if (k in FN_DEFECTO) escribirConfig_('fn_' + k, d.fn[k] ? 'TRUE' : 'FALSE'); });
-  if ('tema' in d && ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce'].indexOf(d.tema) >= 0) escribirConfig_('tema', d.tema);
+  if ('tema' in d && ['auto', 'clasico', 'navidad', 'sanvalentin', 'doce', 'rosa', 'lavanda', 'medianoche', 'atardecer', 'esmeralda', 'oceano'].indexOf(d.tema) >= 0) escribirConfig_('tema', d.tema);
   if ('correo_tema' in d && ['oscuro', 'claro', 'auto'].indexOf(d.correo_tema) >= 0) escribirConfig_('correo_tema', d.correo_tema);
   if ('carta_correo_a' in d && ['ella', 'yo', 'ambos'].indexOf(d.carta_correo_a) >= 0) escribirConfig_('carta_correo_a', d.carta_correo_a);
   if ('correo_enlace' in d) escribirConfig_('correo_enlace', d.correo_enlace ? 'TRUE' : 'FALSE');
@@ -1303,6 +1310,7 @@ function validarDatos_() {
   ['yo', 'ella'].forEach(function (k) { if (co[k] && !emailOk_(co[k])) add('error', 'CORREOS', 'El correo de "' + k + '" no parece válido.'); });
   var cfg = leerConfig_();
   if (cfg.fecha_inicio && !fechaOk_(String(cfg.fecha_inicio))) add('error', 'CONFIGURACION', 'fecha_inicio no tiene formato AAAA-MM-DD.');
+  if (cfg.fecha_conocernos && !fechaOk_(String(cfg.fecha_conocernos))) add('error', 'CONFIGURACION', 'fecha_conocernos no tiene formato AAAA-MM-DD.');
   if (/^(es|pt|fr|de|it)/i.test(loc)) add('info', 'HOJA', 'La hoja usa idioma "' + loc + '" (coma decimal). El sitio ya lo compensa; si algo se ve raro, usa "Reparar datos".');
   return out;
 }

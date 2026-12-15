@@ -30,7 +30,7 @@
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
   /* ---------------- Datos ---------------- */
-  const D0 = { fecha_inicio: '', fecha_conocernos: '', fecha_novios: '', categorias: [], lugares: [], fotos: [], favoritos: [], favoritos_cartas: [], fechas: [], notas: [], aniversarios_correo: true, habilitado_12: false, correo_ella_edita: true, dias_antes: 1, fn: {}, metas: [], capsulas: [], canciones: [], tema: 'auto', correo_tema: 'oscuro', carta_correo_a: 'ella' };
+  const D0 = { fecha_inicio: '', fecha_conocernos: '', categorias: [], lugares: [], fotos: [], favoritos: [], favoritos_cartas: [], fechas: [], notas: [], aniversarios_correo: true, habilitado_12: false, correo_ella_edita: true, dias_antes: 1, fn: {}, metas: [], capsulas: [], canciones: [], tema: 'auto', correo_tema: 'oscuro', carta_correo_a: 'ella' };
   let D = Object.assign({}, D0);
   let loaded = false, offline = false;
   try { const c = JSON.parse(localStorage.getItem(LS) || 'null'); if (c && c.ok) { D = Object.assign({}, D0, c); } } catch (e) {}
@@ -154,6 +154,32 @@
   }
   function pastAnniv() {
     if (!startParts()) return []; const out = []; for (let n = 1; n < 2400; n++) { const k = annivDate(n); if (daysTo(k) > 0) break; out.push({ n, k, label: annivLabel(n) }); } return out;
+  }
+
+  /* ---- Fecha en que nos conocimos (aniversario anual) y tiempo transcurrido de cualquier fecha ---- */
+  const conoParts = () => (isDate(D.fecha_conocernos) ? D.fecha_conocernos.split('-').map(Number) : null);
+  function conoNext() {   // próximo aniversario de conocernos (>= hoy)
+    const p = conoParts(); if (!p) return null;
+    const y0 = Number(todayStr().slice(0, 4));
+    for (let k = 0; k < 3; k++) {
+      const yy = y0 + k, kk = ymd(yy, p[1] - 1, Math.min(p[2], dim(yy, p[1] - 1))), n = yy - p[0];
+      if (n >= 1 && kk >= todayStr()) return { n, k: kk, dias: daysTo(kk), label: pl(n, 'año', 'años') };
+    }
+    return null;
+  }
+  const conoOn = (k) => { const p = conoParts(); return !!p && k >= D.fecha_conocernos && k.slice(5) === D.fecha_conocernos.slice(5); };
+  function diffFrom(k) {
+    const p = k.split('-').map(Number), a = Date.UTC(p[0], p[1] - 1, p[2]), b = nowSV(), bt = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate());
+    if (bt < a) return { fut: true };
+    let y = b.getUTCFullYear() - p[0], mo = b.getUTCMonth() - (p[1] - 1), d = b.getUTCDate() - p[2];
+    if (d < 0) { d += dim(b.getUTCFullYear(), b.getUTCMonth() - 1 < 0 ? 11 : b.getUTCMonth() - 1); mo--; }
+    if (mo < 0) { mo += 12; y--; }
+    return { y, mo, d, total: Math.round((bt - a) / 86400000) };
+  }
+  function haceTxt(k) {
+    const d = diffFrom(k); if (d.fut) return 'Todavía no llega ✨';
+    const parts = [d.y ? pl(d.y, 'año', 'años') : '', d.mo ? pl(d.mo, 'mes', 'meses') : '', d.d ? pl(d.d, 'día', 'días') : ''].filter(Boolean);
+    return (parts.length ? 'Hace ' + parts.join(', ') : 'Es hoy 💖') + ' · ' + d.total.toLocaleString('es') + ' días';
   }
 
   /* ---------------- Modal y clave de admin ---------------- */
@@ -307,7 +333,7 @@
       },
       fechas: () => {
         if (!FN().tarjeta_fechas) return '';
-        const n = upcoming(40).filter((a) => a.tipo === 'f' && a.dias <= HOME_AVISO_DIAS).slice(0, 3);
+        const n = upcoming(40).filter((a) => (a.tipo === 'f' || a.tipo === 'c') && a.dias <= HOME_AVISO_DIAS).slice(0, 3);
         if (!n.length) return '';
         return '<div class="hb-card"><h3>📅 Fechas importantes</h3>' + n.map((a) => '<p><b>' + esc(a.titulo) + '</b> · ' + fmtDate(a.k) + ' · ' + cuando(a.dias) + '</p>').join('') + '<button class="hb-btn ghost" data-go="fechas" type="button">Ver fechas</button></div>';
       },
@@ -356,40 +382,27 @@
     if (!d) h += '<p class="home-counter-detail">Falta la fecha en la que empezamos.</p>';
     else if (d.fut) h += '<p class="home-counter-detail">Nuestra historia empieza pronto…</p>';
     else h += '<div class="home-counter-value">Llevamos ' + [d.y ? pl(d.y, 'año', 'años') : '', d.mo ? pl(d.mo, 'mes', 'meses') : '', pl(d.d, 'día', 'días')].filter(Boolean).join(', ') + '</div><p class="home-counter-detail">' + pl(d.h, 'hora', 'horas') + ', ' + pl(d.mi, 'minuto', 'minutos') + ' y ' + pl(d.s, 'segundo', 'segundos') + '</p><p class="hb-small">' + d.total.toLocaleString('es') + ' días en total</p>';
-    if (isDate(D.fecha_novios)) { const nv = nextYearly(D.fecha_novios); h += '<p class="hb-small">💍 Aniversario de novios: ' + fmtDate(nv) + ' · ' + cuando(daysTo(nv)) + '</p>'; }
-    if (isDate(D.fecha_conocernos)) { const nc = nextYearly(D.fecha_conocernos); h += '<p class="hb-small">💞 Nos conocimos: ' + fmtDate(nc) + ' · ' + cuando(daysTo(nc)) + '</p>'; }
-    h += '<button class="hb-btn ghost hb-adm" id="hb-fi" type="button">✎ Fecha de inicio</button>';
+    h += '<button class="hb-btn ghost hb-adm" id="hb-fi" type="button">✎ Nuestras fechas</button>';
     if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; const b = $('hb-fi'); if (b) b.onclick = editInicio; }
   }
-  function editInicio() {
-    modal('<h3>Fecha en que empezamos</h3><input class="hb-in" id="hb-fd" type="date" value="' + esc(D.fecha_inicio) + '" aria-label="Fecha de inicio"><div class="err" id="hb-fe"></div><div class="row"><button class="hb-btn ghost" id="hb-fc" type="button">Cancelar</button><button class="hb-btn" id="hb-fg" type="button">Guardar</button></div>');
+  function editInicio() {   // «Nuestras fechas»: nos conocimos + aniversario de novios
+    modal('<h3>💞 Nuestras fechas</h3><p class="hb-small">Asigna las dos fechas que nos marcan. Se usan en los contadores, el calendario, la línea de tiempo y los avisos.</p>' +
+      '<label>✨ Día en que nos conocimos<input class="hb-in" id="hb-fk" type="date" value="' + esc(D.fecha_conocernos || '') + '" aria-label="Fecha en que nos conocimos"></label>' +
+      '<label>💍 Aniversario de novios (cuando empezamos)<input class="hb-in" id="hb-fd" type="date" value="' + esc(D.fecha_inicio) + '" aria-label="Aniversario de novios"></label>' +
+      '<div class="err" id="hb-fe"></div><div class="row"><button class="hb-btn ghost" id="hb-fc" type="button">Cancelar</button><button class="hb-btn" id="hb-fg" type="button">Guardar</button></div>');
     $('hb-fc').onclick = closeModal;
     $('hb-fg').onclick = async () => {
-      const v = $('hb-fd').value; if (!isDate(v)) { $('hb-fe').textContent = 'Elige una fecha.'; return; }
-      closeModal(); const j = await adminPost('config_guardar', { fecha_inicio: v });
-      if (j.ok) { await load(); rerender(); toast('Fecha guardada'); } else if (j.error !== 'cancel') toast(errTxt(j));
+      const kc = $('hb-fk').value, kn = $('hb-fd').value, err = $('hb-fe');
+      if ((kc && !isDate(kc)) || (kn && !isDate(kn))) { err.textContent = 'Revisa las fechas.'; return; }
+      if (kc && kn && kc > kn) { err.textContent = 'Nos conocimos antes de ser novios 😉 Revisa el orden de las fechas.'; return; }
+      const data = {}; if (kc !== (D.fecha_conocernos || '')) data.fecha_conocernos = kc; if (kn !== (D.fecha_inicio || '')) data.fecha_inicio = kn;
+      if (!Object.keys(data).length) { closeModal(); toast('Sin cambios'); return; }
+      closeModal(); const j = await adminPost('config_guardar', data);
+      if (j.ok) { await load(); rerender(); toast('Fechas guardadas 💞'); } else if (j.error !== 'cancel') toast(errTxt(j));
     };
   }
 
   /* ---------------- FECHAS IMPORTANTES ---------------- */
-  function nextYearly(k) {   // próxima vez que se cumple el mismo día y mes
-    if (!isDate(k)) return '';
-    const p = k.split('-').map(Number), y = Number(todayStr().slice(0, 4));
-    for (let i = 0; i < 2; i++) {
-      const yy = y + i, kk = ymd(yy, p[1] - 1, Math.min(p[2], dim(yy, p[1] - 1)));
-      if (kk >= todayStr()) return kk;
-    }
-    return '';
-  }
-  function partyRows() {
-    return [
-      { key: 'fecha_conocernos', icon: '💞', titulo: 'Fecha en que nos conocimos', corto: 'Nos conocimos' },
-      { key: 'fecha_novios', icon: '💍', titulo: 'Aniversario de novios', corto: 'Nuestro aniversario de novios' }
-    ].map((x) => Object.assign(x, { fecha: isDate(D[x.key]) ? D[x.key] : '' })).filter((x) => x.fecha);
-  }
-  function partyOn(k) {
-    return partyRows().filter((x) => x.fecha === k || x.fecha.slice(5) === k.slice(5));
-  }
   function occurrence(f) {   // próxima fecha (>= hoy) de una fecha importante
     if (!f.repite) return f.fecha;
     const p = f.fecha.split('-').map(Number), y = Number(todayStr().slice(0, 4));
@@ -400,53 +413,33 @@
     const out = [];
     D.fechas.forEach((f) => { if (!isDate(f.fecha)) return; const k = occurrence(f), d = daysTo(k); if (d >= 0) out.push({ titulo: f.titulo, k, dias: d, tipo: 'f', id: f.id, nota: f.nota }); });
     nextAnniv(count).forEach((a) => out.push({ titulo: a.label + ' juntos', k: a.k, dias: a.dias, tipo: 'a' }));
-    partyRows().forEach((p) => { const k = nextYearly(p.fecha), d = daysTo(k); if (k && d >= 0) out.push({ titulo: p.titulo, k, dias: d, tipo: 'p', key: p.key, icon: p.icon }); });
+    { const c = conoNext(); if (c) out.push({ titulo: c.label + ' de conocernos', k: c.k, dias: c.dias, tipo: 'c' }); }
     return out.sort((a, b) => a.dias - b.dias).slice(0, count);
   }
   const cuando = (d) => (d === 0 ? '¡hoy!' : d === 1 ? 'mañana' : 'en ' + d + ' días');
-  function partyCounter(fecha) {
-    if (!isDate(fecha)) return '';
-    const p = fecha.split('-').map(Number), a = new Date(Date.UTC(p[0], p[1] - 1, p[2])), b = nowSV();
-    if (b < a) return 'Empieza el ' + fmtDate(fecha);
-    const total = Math.floor((b - a) / 86400000);
-    return total.toLocaleString('es') + (total === 1 ? ' día juntos' : ' días juntos');
-  }
-  function parejaCard() {
-    const rows = partyRows();
-    const vacio = admin ? 'Aún no hemos guardado estas fechas. Toca “Asignar fechas” para poner el día en que nos conocimos y el aniversario de novios. 💞' : 'Aún no hay fechas guardadas. 💞';
-    const rowHtml = rows.length ? rows.map((r) => '<div class="hb-item" style="margin-bottom:.45rem"><b>' + r.icon + ' ' + esc(r.titulo) + '</b><small>' + fmtDate(r.fecha) + ' · ' + esc(partyCounter(r.fecha)) + '</small><small>' + (daysTo(nextYearly(r.fecha)) === 0 ? '¡Hoy es nuestro aniversario! 🎉' : 'Próximo aniversario: ' + fmtDate(nextYearly(r.fecha)) + ' · ' + cuando(daysTo(nextYearly(r.fecha)))) + '</small></div>').join('')
-      : '<p class="hb-small">' + vacio + '</p>';
-    return '<div class="hb-card" style="margin-bottom:.8rem"><h3>💞 Nosotros en fechas</h3>' + rowHtml + '<button class="hb-btn ghost hb-adm" id="f-pareja" type="button" style="margin-top:.3rem">✎ Asignar fechas</button></div>';
-  }
-  function editPareja() {
-    modal('<h3>💞 Nuestras fechas</h3><p class="hb-small">Guarda el día en que se conocieron y el aniversario de novios. Aparecerán en el calendario, en “Próximas” y en los avisos por correo.</p>' +
-      '<label>💞 Fecha en que nos conocimos<input class="hb-in" id="fp-k" type="date" value="' + esc(D.fecha_conocernos || '') + '"></label>' +
-      '<label>💍 Aniversario de novios<input class="hb-in" id="fp-n" type="date" value="' + esc(D.fecha_novios || '') + '"></label>' +
-      '<div class="err" id="fp-e"></div><div class="row"><button class="hb-btn ghost" id="fp-x" type="button">Cancelar</button><button class="hb-btn" id="fp-g" type="button">Guardar</button></div>');
-    $('fp-x').onclick = closeModal;
-    $('fp-g').onclick = async () => {
-      const k = $('fp-k').value, n = $('fp-n').value;
-      if ((k && !isDate(k)) || (n && !isDate(n))) { $('fp-e').textContent = 'Revisa las fechas.'; return; }
-      closeModal();
-      const j = await adminPost('config_guardar', { fecha_conocernos: k, fecha_novios: n });
-      if (j.ok) { D.fecha_conocernos = k; D.fecha_novios = n; saveLocal(); rerender(); toast('Fechas guardadas 💞'); } else if (j.error !== 'cancel') toast(errTxt(j));
-    };
+  function nuestrasFechasHtml() {
+    const slot = (ico, titulo, k, sub, cls) => '<div class="fd-slot ' + cls + '"><span class="fd-ico" aria-hidden="true">' + ico + '</span><b>' + titulo + '</b>' +
+      (isDate(k) ? '<div class="fd-date">' + fmtDate(k) + '</div><small>' + sub + '</small>' : '<div class="fd-date fd-empty">Sin asignar</div><small>Se asigna con «✎ Asignar fechas».</small>') + '</div>';
+    const c = conoNext(), n = nextAnniv(1)[0];
+    const subC = isDate(D.fecha_conocernos) ? haceTxt(D.fecha_conocernos) + (c ? ' · cumplimos ' + c.label + ' ' + cuando(c.dias) : '') : '';
+    const subN = isDate(D.fecha_inicio) ? haceTxt(D.fecha_inicio) + (n ? ' · próximo: ' + n.label + ' ' + cuando(n.dias) : '') : '';
+    return '<div class="hb-card fd-card"><h3>💞 Nuestras fechas</h3><div class="fd-grid">' + slot('✨', 'Nos conocimos', D.fecha_conocernos, subC, 'fd-a') + slot('💍', 'Aniversario de novios', D.fecha_inicio, subN, 'fd-b') + '</div><button class="hb-btn hb-adm" id="f-fechas" type="button">✎ Asignar fechas</button></div>';
   }
   function vFechas() {
     const w = W(), anSet = new Set(); if (startParts()) for (let n = 1; n < 600; n++) anSet.add(annivDate(n));
     const fechasEn = (k) => D.fechas.filter((f) => isDate(f.fecha) && (f.fecha === k || (f.repite && f.fecha.slice(5) === k.slice(5))));
     const prox = upcoming(8);
-    w.innerHTML = '<div style="margin-bottom:.7rem"><button class="hb-btn hb-adm" id="f-new" type="button">＋ Nueva fecha</button></div>' + parejaCard() + '<div id="hb-c"></div><div id="hb-day" style="margin-top:.8rem"></div>' +
-      '<div class="hb-card" style="margin-top:.8rem"><h3>Próximas</h3>' + (prox.length ? '<div class="hb-list">' + prox.map((a) => '<button type="button" class="hb-item" data-id="' + esc(a.id || '') + '">' + (a.tipo === 'a' ? '🎂 ' : a.tipo === 'p' ? a.icon + ' ' : '💌 ') + esc(a.titulo) + '<small>' + fmtDate(a.k) + ' · ' + cuando(a.dias) + '</small></button>').join('') + '</div>' : '<p>Aún no hay fechas. Cuando se configure el inicio, los aniversarios aparecen solos.</p>') + '</div>' +
+    w.innerHTML = nuestrasFechasHtml() + '<div style="margin-bottom:.7rem"><button class="hb-btn hb-adm" id="f-new" type="button">＋ Nueva fecha</button></div><div id="hb-c"></div><div id="hb-day" style="margin-top:.8rem"></div>' +
+      '<div class="hb-card" style="margin-top:.8rem"><h3>Próximas</h3>' + (prox.length ? '<div class="hb-list">' + prox.map((a) => '<button type="button" class="hb-item" data-id="' + esc(a.id || '') + '">' + (a.tipo === 'a' ? '🎂 ' : a.tipo === 'c' ? '💞 ' : '💌 ') + esc(a.titulo) + '<small>' + fmtDate(a.k) + ' · ' + cuando(a.dias) + '</small></button>').join('') + '</div>' : '<p>Aún no hay fechas. Cuando se configure el inicio, los aniversarios aparecen solos.</p>') + '</div>' +
       '<div class="hb-card"><h3>📬 Recordatorios por correo</h3><p>Pon tu correo y te avisamos antes de cada fecha importante.</p><div class="row2"><input class="hb-in" id="c-m" type="email" placeholder="tu correo" autocomplete="email" aria-label="Tu correo"><button class="hb-btn" id="c-g" type="button" style="margin:0">Guardar</button></div><div class="hb-small" id="c-e" style="min-height:1.2em;margin-top:.3rem"></div><button class="hb-btn ghost hb-adm" id="c-adm" type="button">⚙ Correos y avisos (admin)</button></div>';
-    calendar($('hb-c'), (k) => { const p = partyOn(k); return fechasEn(k).length ? '💌' : anSet.has(k) ? '🎂' : p.length ? p[0].icon : ''; }, (k) => {
-      const fs = fechasEn(k), an = anSet.has(k), pa = partyOn(k);
-      $('hb-day').innerHTML = '<div class="hb-card"><h3>' + fmtDate(k) + '</h3>' + (fs.length || an || pa.length ? fs.map((f) => '<div class="hb-item" style="margin-bottom:.4rem"><b>💌 ' + esc(f.titulo) + '</b>' + (f.nota ? '<small>' + esc(f.nota) + '</small>' : '') + '<small>Avisar: ' + esc(f.avisar) + '</small><button class="hb-btn ghost hb-adm" data-ed="' + esc(f.id) + '" type="button">✎ Editar</button></div>').join('') + (an ? '<div class="hb-item">🎂 Aniversario</div>' : '') + pa.map((p) => '<div class="hb-item"><b>' + p.icon + ' ' + esc(p.corto) + '</b><small>Aniversario · ' + cuando(daysTo(k)) + '</small></div>').join('') : '<p>Sin fechas este día.</p>') + '</div>';
+    calendar($('hb-c'), (k) => (fechasEn(k).length ? '💌' : conoOn(k) ? '💞' : (anSet.has(k) || k === D.fecha_inicio) ? '🎂' : ''), (k) => {
+      const fs = fechasEn(k), an = anSet.has(k), co = conoOn(k), ini = k === D.fecha_inicio;
+      $('hb-day').innerHTML = '<div class="hb-card"><h3>' + fmtDate(k) + '</h3>' + (fs.length || an || co || ini ? fs.map((f) => '<div class="hb-item" style="margin-bottom:.4rem"><b>💌 ' + esc(f.titulo) + '</b>' + (f.nota ? '<small>' + esc(f.nota) + '</small>' : '') + '<small>Avisar: ' + esc(f.avisar) + '</small><button class="hb-btn ghost hb-adm" data-ed="' + esc(f.id) + '" type="button">✎ Editar</button></div>').join('') + (co ? '<div class="hb-item">💞 ' + (k === D.fecha_conocernos ? 'Nos conocimos' : 'Aniversario de conocernos · ' + pl(Number(k.slice(0, 4)) - conoParts()[0], 'año', 'años')) + '</div>' : '') + (ini ? '<div class="hb-item">💍 Empezamos a ser novios</div>' : '') + (an ? '<div class="hb-item">🎂 Aniversario</div>' : '') : '<p>Sin fechas este día.</p>') + '</div>';
       $('hb-day').querySelectorAll('[data-ed]').forEach((b) => { b.onclick = () => editFecha(D.fechas.find((f) => f.id === b.dataset.ed)); });
     }, {});
     w.querySelectorAll('.hb-item[data-id]').forEach((b) => { if (b.dataset.id) b.onclick = () => { if (admin) editFecha(D.fechas.find((f) => f.id === b.dataset.id)); }; });
     $('f-new').onclick = () => editFecha(null);
-    $('f-pareja').onclick = editPareja;
+    if ($('f-fechas')) $('f-fechas').onclick = editInicio;
     if (D.correo_ella_edita === false) { const row = $('c-m').parentElement; row.style.display = 'none'; $('c-e').textContent = 'Tu correo ya está registrado para los avisos 💌'; }
     $('c-adm').onclick = adminCorreos;
     $('c-g').onclick = async () => {
@@ -994,6 +987,7 @@
   /* ---------------- LÍNEA DE TIEMPO ---------------- */
   function vLinea() {
     const ev = [];
+    if (isDate(D.fecha_conocernos)) ev.push({ k: D.fecha_conocernos, t: 'start', txt: '✨ Nos conocimos' });
     if (startParts()) ev.push({ k: D.fecha_inicio, t: 'start', txt: '💞 Comenzó nuestra historia' });
     pastAnniv().filter((a) => D.linea_aniv !== false || a.n % 12 === 0).forEach((a) => ev.push({ k: a.k, t: 'an', txt: '🎂 ' + a.label + ' juntos' }));
     D.lugares.forEach((l) => placeDates(l).forEach((f) => ev.push({ k: f, t: 'lug', txt: '📍 ' + l.nombre, id: l.id })));
@@ -1159,7 +1153,7 @@
   const skelHtml = () => '<div class="hb-skel"></div><div class="hb-skel s2"></div><div class="hb-skel s3"></div>';
 
   /* ---- Apariencia (se guarda solo en este dispositivo) ---- */
-  const PREF0 = { tema: '', fuente: 100, anim: true, vib: true, sonido: true, alto: false };
+  const PREF0 = { tema: '', intro: 'auto', fuente: 100, anim: true, vib: true, sonido: true, alto: false };
   function prefs() { try { return Object.assign({}, PREF0, JSON.parse(localStorage.getItem('hub_pref') || '{}')); } catch (e) { return Object.assign({}, PREF0); } }
   function setPref(k, v) { const p = prefs(); p[k] = v; try { localStorage.setItem('hub_pref', JSON.stringify(p)); } catch (e) {} applyLook(); }
   function temaAuto() {
@@ -1169,16 +1163,18 @@
     if (md >= '02-07' && md <= '02-15') return 'sanvalentin';
     return 'clasico';
   }
-  const TEMAS = [['auto', 'Automático (según la fecha)'], ['clasico', 'Clásico'], ['navidad', 'Navidad 🎄'], ['sanvalentin', 'San Valentín 💘'], ['doce', 'Doce de diciembre 🎁']];
+  const TEMAS = [['auto', 'Automático (según la fecha)'], ['clasico', 'Clásico'], ['navidad', 'Navidad 🎄'], ['sanvalentin', 'San Valentín 💘'], ['doce', 'Doce de diciembre 🎁'], ['rosa', 'Rosa 🌸'], ['lavanda', 'Lavanda 💜'], ['medianoche', 'Medianoche 🌙'], ['atardecer', 'Atardecer 🌅'], ['esmeralda', 'Esmeralda 🍀'], ['oceano', 'Océano 🌊']];
+  const TEMA_FX = { navidad: '❄', sanvalentin: '♥', rosa: '✿', lavanda: '✦', medianoche: '★', atardecer: '✧', esmeralda: '❀', oceano: '○' };
+  const INTROS = [['auto', 'Cambia cada día'], ['calendario', 'Calendario en perspectiva'], ['sobre', 'Sobre que se abre'], ['cortina', 'Cortina de teatro'], ['constelacion', 'Constelación de corazón'], ['faro', 'Faro de luz'], ['lluvia', 'Lluvia de cartas']];
   function temaActual() { const p = prefs(); let t = FN().temas ? (p.tema || (D && D.tema) || 'auto') : 'clasico'; if (t === 'auto') t = temaAuto(); return t; }
   function applyLook() {
     const p = prefs(), h = document.documentElement, t = temaActual();
     window.HB_FX_OFF = !FN().feedback; h.dataset.tema = t; h.style.fontSize = Math.max(85, Math.min(140, Number(p.fuente) || 100)) + '%';
     h.classList.toggle('no-anim', !p.anim || RM); h.classList.toggle('alto', !!p.alto);
     document.body.classList.toggle('hb-bar', !!FN().barra);
-    let fx = $('hb-fx'); const quiere = p.anim && !RM && (t === 'navidad' || t === 'sanvalentin');
+    let fx = $('hb-fx'); const quiere = p.anim && !RM && !!TEMA_FX[t];
     if (quiere && !fx) { fx = document.createElement('div'); fx.id = 'hb-fx'; fx.setAttribute('aria-hidden', 'true'); document.body.appendChild(fx); }
-    if (fx) { if (!quiere) fx.remove(); else { const ch = t === 'navidad' ? '❄' : '♥'; let s = ''; for (let i = 0; i < 14; i++) s += '<i style="left:' + Math.round((i * 7.3 + 3) % 100) + '%;animation-delay:' + (-(i * 1.7) % 12).toFixed(1) + 's;animation-duration:' + (9 + (i % 5) * 2) + 's;font-size:' + (10 + (i % 4) * 4) + 'px">' + ch + '</i>'; fx.innerHTML = s; } }
+    if (fx) { if (!quiere) fx.remove(); else { const ch = TEMA_FX[t] || '♥'; let s = ''; for (let i = 0; i < 14; i++) s += '<i style="left:' + Math.round((i * 7.3 + 3) % 100) + '%;animation-delay:' + (-(i * 1.7) % 12).toFixed(1) + 's;animation-duration:' + (9 + (i % 5) * 2) + 's;font-size:' + (10 + (i % 4) * 4) + 'px">' + ch + '</i>'; fx.innerHTML = s; } }
   }
   const buzz = (n) => { if (prefs().vib && navigator.vibrate) { try { navigator.vibrate(n || 10); } catch (e) {} } };
   function buildTabbar() {
@@ -1331,12 +1327,16 @@
   function prefsHtml() {
     const p = prefs(), f = FN(), sw = (k, t, on, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" data-p="' + k + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
     return (f.temas ? '<label>Tema<select class="hb-in" data-pt><option value="">Como lo puso el administrador</option>' + TEMAS.map((t) => '<option value="' + t[0] + '"' + (p.tema === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' : '') +
+      '<label>Animación de entrada<select class="hb-in" data-pi>' + INTROS.map((t) => '<option value="' + t[0] + '"' + ((p.intro || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label><button class="hb-btn ghost" data-pv type="button">▶ Ver la animación ahora</button>' +
       '<label>Tamaño de letra: <b data-pfv>' + p.fuente + '%</b><input data-pf type="range" min="90" max="140" step="5" value="' + p.fuente + '"></label>' +
       sw('anim', 'Animaciones', p.anim) + sw('sonido', 'Sonidos suaves', p.sonido !== false) + sw('vib', 'Vibración suave al tocar', p.vib, navigator.vibrate ? '' : 'no disponible en este teléfono') + sw('alto', 'Lectura con más contraste', p.alto);
   }
   function prefsBind(root, redo) {
     const t = root.querySelector('[data-pt]'), f = root.querySelector('[data-pf]');
     if (t) t.onchange = () => setPref('tema', t.value);
+    const pi = root.querySelector('[data-pi]'), pv = root.querySelector('[data-pv]');
+    if (pi) pi.onchange = () => setPref('intro', pi.value);
+    if (pv) pv.onclick = () => { location.href = 'index.html?intro=1'; };
     f.oninput = () => { root.querySelector('[data-pfv]').textContent = f.value + '%'; setPref('fuente', Number(f.value)); };
     root.querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, b.dataset.p === 'sonido' ? prefs().sonido === false : !prefs()[b.dataset.p]); redo(); }));
   }

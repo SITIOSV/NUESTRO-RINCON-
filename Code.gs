@@ -126,10 +126,7 @@ function estadoPublico_() {
 /** La carta SOLO se entrega si el 12 está habilitado (se lee siempre de la hoja, sin caché). */
 function cartaPublica_() {
   var cfg = leerConfig_();
-  // Del 12/12 en adelante la carta queda como RECUERDO: se puede volver a leer
-  // aunque la sorpresa ya no esté "habilitada".
-  var esRecuerdo = hoy_() >= '2026-12-12';
-  if (!esVerdadero_(cfg.habilitado_12) && !esRecuerdo) return { ok: true, habilitado_12: false };
+  if (!esVerdadero_(cfg.habilitado_12)) return { ok: true, habilitado_12: false };
   var filas = hoja_(HOJA_CARTA).getDataRange().getValues();
   var titulo = '', cierre = '', parrafos = [], orden = [];
   for (var i = 1; i < filas.length; i++) {
@@ -412,8 +409,6 @@ function hubPublico_() {
   var out = {
     ok: true,
     fecha_inicio: String(cfg.fecha_inicio || ''),
-    fecha_conocernos: String(cfg.fecha_conocernos || ''),
-    fecha_novios: String(cfg.fecha_novios || ''),
     categorias: filas_(HOJA_CATEGORIAS).map(function (r) { return r[0]; }).filter(String),
     lugares: filasLugares_().filter(function (r) { return r[0]; }).map(function (r) {
       return { id: r[0], nombre: r[1], lat: r[2], lng: r[3], fechas: String(r[4]).split(',').map(function (x) { return x.trim(); }).filter(String), nota: r[5] };
@@ -629,16 +624,6 @@ function configGuardar_(d) {
     var f = texto_(d.fecha_inicio, 10);
     if (f && !fechaOk_(f)) return { ok: false, error: 'fecha' };
     escribirConfig_('fecha_inicio', f);
-  }
-  if ('fecha_conocernos' in d) {
-    var fc = texto_(d.fecha_conocernos, 10);
-    if (fc && !fechaOk_(fc)) return { ok: false, error: 'fecha' };
-    escribirConfig_('fecha_conocernos', fc);
-  }
-  if ('fecha_novios' in d) {
-    var fnv = texto_(d.fecha_novios, 10);
-    if (fnv && !fechaOk_(fnv)) return { ok: false, error: 'fecha' };
-    escribirConfig_('fecha_novios', fnv);
   }
   if ('aniversarios_correo' in d) escribirConfig_('aniversarios_correo', d.aniversarios_correo ? 'TRUE' : 'FALSE');
   if ('correo_ella_edita' in d) escribirConfig_('correo_ella_edita', d.correo_ella_edita ? 'TRUE' : 'FALSE');
@@ -875,7 +860,7 @@ function enviarRecordatorios() {
     if (enviados.indexOf(clave) >= 0) return;
     var cuando = dias === 0 ? 'HOY' : dias === 1 ? 'mañana' : 'en ' + dias + ' días';
     var cuerpo = '💌 ' + it.titulo + ' — ' + cuando + ' (' + it.fecha + ')' + (it.nota ? '\n\n' + it.nota : '') + '\n\nCon amor ❤️';
-    try { cuenta += enviar_(it.avisar, '💌 Recordatorio: ' + it.titulo + ' (' + cuando + ')', cuerpo, { icono: it.icono || (/juntos/.test(it.titulo) ? '&#127874;' : '&#128140;'), titulo: it.titulo, cuando: cuando === 'HOY' ? 'Es HOY' : cuando.charAt(0).toUpperCase() + cuando.slice(1), fecha: fechaLarga_(it.fecha), texto: it.nota || 'No lo olvides, mi amor. Te lo recuerdo con todo mi cariño.', boton: 'Abrir nuestro rincón' }); enviados.push(clave); }
+    try { cuenta += enviar_(it.avisar, '💌 Recordatorio: ' + it.titulo + ' (' + cuando + ')', cuerpo, { icono: /juntos/.test(it.titulo) ? '&#127874;' : '&#128140;', titulo: it.titulo, cuando: cuando === 'HOY' ? 'Es HOY' : cuando.charAt(0).toUpperCase() + cuando.slice(1), fecha: fechaLarga_(it.fecha), texto: it.nota || 'No lo olvides, mi amor. Te lo recuerdo con todo mi cariño.', boton: 'Abrir nuestro rincón' }); enviados.push(clave); }
     catch (x) { console.error('recordatorio: ' + x); registrar_('recordatorio', 'ERROR: ' + x); }
   });
   props.setProperty('ENVIADOS', JSON.stringify(enviados.slice(-300)));
@@ -894,16 +879,6 @@ function itemsRecordatorio_(cfg, hoy) {
     var a = proximoAnivMensual_(String(cfg.fecha_inicio), hoy);
     if (a) items.push({ id: 'aniv' + a.n, titulo: a.n % 12 === 0 ? (a.n / 12) + (a.n === 12 ? ' año' : ' años') + ' juntos' : a.n + (a.n === 1 ? ' mes' : ' meses') + ' juntos', fecha: a.fecha, nota: '', avisar: 'ambos', antes: defecto });
   }
-  // Fechas especiales de la pareja: conocerse y aniversario de novios (cada año).
-  var pareja = [
-    { clave: 'fecha_conocernos', titulo: 'El día que nos conocimos', icono: '&#128149;' },
-    { clave: 'fecha_novios', titulo: 'Nuestro aniversario de novios', icono: '&#128141;' }
-  ];
-  pareja.forEach(function (p) {
-    var f = String(cfg[p.clave] || '');
-    if (!esVerdadero_(cfg.aniversarios_correo) || !fechaOk_(f)) return;
-    items.push({ id: p.clave, titulo: p.titulo, fecha: proximaAnual_(f, hoy), nota: '', avisar: 'ambos', antes: defecto, icono: p.icono });
-  });
   return items;
 }
 /** Estado para el administrador de correos. */

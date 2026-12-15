@@ -165,3 +165,87 @@
   from { transform: rotate(-3deg); }
   to { transform: rotate(3deg); }
 }
+
+/* =====================================================================
+   NUEVAS ANIMACIONES DE INICIO (intro-estilos.js)
+   sobre · cortina · constelación · faro · lluvia de cartas
+   ===================================================================== */
+#intro-cal.alt > .cal-world, #intro-cal.alt > .cal-fade, #intro-cal.alt > .cal-vig { display: none; }
+.ia-host { position: absolute; inset: 0; z-index: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--ivory); }
+.ia-cv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ia-date { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.ia-d { font-family: var(--font-script); font-size: clamp(3.4rem, 16vw, 6rem); color: #fff; text-shadow: 0 0 24px rgba(255, 120, 160, .8), 0 4px 18px rgba(0, 0, 0, .5); }
+.ia-m { font-family: var(--font-caps); letter-spacing: .28em; text-transform: uppercase; font-size: clamp(.8rem, 3.4vw, 1.1rem); color: var(--gold-light); margin-top: .15rem; }
+.ia-y { font: 500 .75rem var(--font-sans); letter-spacing: .3em; color: var(--text-muted); margin-top: .45rem; }
+.ia-bill small { display: block; font: 500 .7rem var(--font-sans); letter-spacing: .2em; text-transform: uppercase; color: rgba(255, 245, 233, .72); margin-bottom: .7rem; padding: 0 1rem; }
+.ia-const .ia-bill, .ia-lluvia .ia-bill, .ia-faro .ia-bill {
+  position: absolute; left: 0; right: 0; text-align: center; opacity: 0; transform: translateY(14px) scale(.96);
+  transition: opacity 1.3s ease, transform 1.3s var(--ease-out);
+}
+.ia-const .ia-bill { top: 66%; }
+.ia-lluvia .ia-bill { top: 36%; text-shadow: 0 2px 20px rgba(60, 0, 25, .9); }
+.ia-faro .ia-bill { top: 11%; }
+.ia-bill.show { opacity: 1; transform: none; }
+
+/* --- sobre --- */
+.ia-sobre { background: radial-gradient(ellipse at 50% 45%, #3b0a1c 0%, #14060d 72%); }
+.ia-glow { position: absolute; left: 50%; top: 50%; width: 140vmin; height: 140vmin; transform: translate(-50%, -50%); background: radial-gradient(circle, rgba(255, 120, 160, .32), transparent 62%); animation: iaPulse 3.2s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes iaPulse { from { opacity: .5; transform: translate(-50%, -50%) scale(.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } }
+.ia-env { position: relative; width: min(78vw, 380px); aspect-ratio: 3 / 2; opacity: 0; transform: translateY(46px) rotate(-5deg) scale(.88); transition: opacity 1.1s ease, transform 1.2s var(--ease-out); perspective: 900px; }
+.ia-env.in { opacity: 1; transform: none; }
+.ia-env-back { position: absolute; inset: 0; background: #8a1a35; border-radius: 6px; box-shadow: 0 34px 70px rgba(0, 0, 0, .65); }
+.ia-env-front { position: absolute; inset: 0; border-radius: 6px; z-index: 3; background: linear-gradient(160deg, #f6e4d6, #e5c3ad); clip-path: polygon(0 0, 50% 56%, 100% 0, 100% 100%, 0 100%); }
+.ia-flap { position: absolute; left: 0; right: 0; top: 0; height: 58%; z-index: 4; background: linear-gradient(180deg, #efd2bf, #e2b9a1); clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top; transition: transform .95s cubic-bezier(.5, 0, .2, 1), z-index 0s .45s; }
+.ia-env.open .ia-flap { transform: rotateX(180deg); z-index: 1; }
+.ia-letter { position: absolute; left: 6%; right: 6%; top: 6%; bottom: 4%; z-index: 2; border-radius: 4px; background: linear-gradient(#fffaf0, #f3e3c6); transform-origin: 50% 100%; transition: transform 1.7s cubic-bezier(.2, .8, .2, 1); box-shadow: 0 -4px 20px rgba(0, 0, 0, .25); }
+.ia-env.out .ia-letter { transform: translateY(-64%) scale(1.14); }
+.ia-letter-in { padding: 7% 4% 0; text-align: center; color: #6a1030; }
+.ia-letter-in small { font: 600 .62rem var(--font-sans); letter-spacing: .22em; text-transform: uppercase; color: #7a4a1e; }
+.ia-letter-in i { display: block; margin-top: .3rem; font-style: normal; color: #d6104a; font-size: 1.1rem; }
+.ia-sobre .ia-d { color: #8a0c2b; text-shadow: none; font-size: clamp(2.6rem, 11vw, 4.2rem); }
+.ia-sobre .ia-m, .ia-sobre .ia-y { color: #7a4a1e; }
+.ia-seal { position: absolute; left: 50%; top: 56%; width: 15%; aspect-ratio: 1; z-index: 6; transform: translate(-50%, -50%); border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ff5a7d, #a50f35 70%); box-shadow: 0 3px 10px rgba(0, 0, 0, .5); transition: transform .6s ease, opacity .6s ease; }
+.ia-seal svg { width: 52%; fill: #ffd6e0; }
+.ia-env.crack .ia-seal { animation: iaShake .45s ease; }
+.ia-env.open .ia-seal { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+@keyframes iaShake { 0%, 100% { transform: translate(-50%, -50%); } 25% { transform: translate(-54%, -50%) rotate(-8deg); } 75% { transform: translate(-46%, -50%) rotate(8deg); } }
+
+/* --- cortina --- */
+.ia-cortina { background: #0b0206; }
+.ia-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 100%, #4a0f26 0%, #12040a 70%); }
+.ia-spot { position: absolute; inset: 0; background: radial-gradient(ellipse 38% 78% at 50% 0%, rgba(255, 232, 175, .38), transparent 72%); animation: iaPulse2 3s ease-in-out infinite alternate; }
+@keyframes iaPulse2 { from { opacity: .55; } to { opacity: 1; } }
+.ia-hearts i { position: absolute; bottom: -30px; color: #ff4d7d; font-style: normal; opacity: 0; animation: iaUp 6s linear infinite; }
+@keyframes iaUp { 0% { transform: translateY(0) scale(.7); opacity: 0; } 15% { opacity: .85; } 100% { transform: translateY(-112vh) scale(1.2); opacity: 0; } }
+.ia-cortina .ia-bill { position: relative; text-align: center; z-index: 2; }
+.ia-cur { position: absolute; top: 0; bottom: 0; width: 51%; z-index: 2; background: repeating-linear-gradient(90deg, #5a0a1e 0 16px, #8f1233 16px 32px, #6e0a24 32px 48px); box-shadow: inset 0 0 70px rgba(0, 0, 0, .65); transition: transform 2.4s cubic-bezier(.6, 0, .2, 1); }
+.ia-cur.l { left: 0; } .ia-cur.r { right: 0; }
+.ia-cortina.open .ia-cur.l { transform: translateX(-102%); }
+.ia-cortina.open .ia-cur.r { transform: translateX(102%); }
+.ia-valance { position: absolute; left: 0; right: 0; top: 0; height: 9vh; z-index: 3; background: linear-gradient(180deg, #4a0618, #7d0f2d); border-bottom: 3px solid var(--gold); box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+
+/* --- constelación --- */
+.ia-const { background: radial-gradient(ellipse at 50% 40%, #1d1040 0%, #070516 75%); }
+
+/* --- faro --- */
+.ia-faro { background: linear-gradient(180deg, #050b1f 0%, #0b1f3d 62%, #123a5e 100%); }
+.ia-sky { position: absolute; inset: 0; }
+.ia-sky i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; animation: iaTw 2.4s ease-in-out infinite; }
+@keyframes iaTw { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+.ia-beam { position: absolute; left: 50%; bottom: calc(14% + min(44.5vw, 222px)); width: 0; height: 0; }
+.ia-beam::before { content: ""; position: absolute; width: 300vmax; height: 300vmax; left: -150vmax; top: -150vmax; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, transparent 0 87%, rgba(255, 238, 180, .5) 93%, transparent 95% 100%); animation: iaSpin 4.5s linear infinite; }
+@keyframes iaSpin { to { transform: rotate(360deg); } }
+.ia-tower { position: absolute; left: 50%; bottom: 14%; width: min(22vw, 110px); transform: translateX(-50%); filter: drop-shadow(0 0 14px rgba(255, 233, 168, .5)); }
+.ia-sea { position: absolute; left: 0; right: 0; bottom: 0; height: 18%; }
+.ia-sea svg { position: absolute; left: -5%; bottom: 0; width: 110%; height: 100%; animation: iaWave 5s ease-in-out infinite alternate; }
+.ia-sea svg.b { animation-duration: 7s; animation-direction: alternate-reverse; }
+@keyframes iaWave { from { transform: translateX(-3%); } to { transform: translateX(3%); } }
+
+/* --- lluvia de cartas --- */
+.ia-lluvia { background: radial-gradient(ellipse at 50% 45%, #4a0f2a 0%, #16060f 75%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ia-host *, .ia-host *::before { animation: none !important; transition-duration: .01s !important; }
+}
+#intro-cal.alt .cal-flash { z-index: 3; }

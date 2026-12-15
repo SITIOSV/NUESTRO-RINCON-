@@ -148,3 +148,35 @@ html[data-tema="doce"] {
   --bg-glow: rgba(242, 193, 78, .18);
 }
 
+
+/* ---------- Temas de color nuevos (se suman a los anteriores) ---------- */
+html[data-tema="rosa"] {
+  --accent: #ff9ec0; --accent-strong: #f0709f; --accent-soft: #ffd3e3; --accent-rgb: 255, 158, 192;
+  --passion-red: #ff4f8b; --bg-glow: rgba(255, 126, 170, .18);
+  --bg-deep: #12060c; --bg: #1e0a15; --bg-soft: #26101b; --surface-solid: #2a1220;
+}
+html[data-tema="lavanda"] {
+  --accent: #c4a1ff; --accent-strong: #a67cf5; --accent-soft: #e6d7ff; --accent-rgb: 196, 161, 255;
+  --passion-red: #b44cff; --bg-glow: rgba(160, 110, 255, .2);
+  --bg-deep: #0b0618; --bg: #150c27; --bg-soft: #1b1031; --surface-solid: #20143a;
+}
+html[data-tema="medianoche"] {
+  --accent: #7fb2ff; --accent-strong: #5a95f0; --accent-soft: #c4dcff; --accent-rgb: 127, 178, 255;
+  --passion-red: #5d8bff; --bg-glow: rgba(90, 140, 255, .2);
+  --bg-deep: #040a1a; --bg: #081430; --bg-soft: #0c1a3a; --surface-solid: #101f45;
+}
+html[data-tema="atardecer"] {
+  --accent: #ff9a5c; --accent-strong: #f77a33; --accent-soft: #ffd0b0; --accent-rgb: 255, 154, 92;
+  --passion-red: #ff4e6a; --bg-glow: rgba(255, 110, 80, .2);
+  --bg-deep: #150709; --bg: #250d10; --bg-soft: #2e1216; --surface-solid: #34161a;
+}
+html[data-tema="esmeralda"] {
+  --accent: #5fe0b0; --accent-strong: #2fc790; --accent-soft: #b8f5de; --accent-rgb: 95, 224, 176;
+  --passion-red: #1fbf8a; --bg-glow: rgba(40, 200, 150, .18);
+  --bg-deep: #02110d; --bg: #06201a; --bg-soft: #0a2820; --surface-solid: #0d2f26;
+}
+html[data-tema="oceano"] {
+  --accent: #4fd6e6; --accent-strong: #22bcd0; --accent-soft: #b2f0f7; --accent-rgb: 79, 214, 230;
+  --passion-red: #21a8d8; --bg-glow: rgba(40, 190, 220, .2);
+  --bg-deep: #030f16; --bg: #061f2a; --bg-soft: #0a2835; --surface-solid: #0d303f;
+}

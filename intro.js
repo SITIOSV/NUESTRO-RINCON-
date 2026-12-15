@@ -32,6 +32,7 @@
     const root = $('intro-cal'), sheet = $('cal-sheet'), rig = $('cal-rig');
     if (!root || !sheet || !rig) return;
     [rig, $('cal-fade'), $('cal-flash')].forEach((el) => { if (el && el.getAnimations) el.getAnimations().forEach((a) => { try { a.cancel(); } catch (e) {} }); });
+    root.classList.remove('alt'); root.querySelectorAll('.ia-host').forEach((e) => e.remove());
     sheet.innerHTML = ''; sheet.removeAttribute('style');
     rig.className = 'cal-rig'; rig.removeAttribute('style');
     [$('cal-fade'), $('cal-flash')].forEach((el) => { if (el) el.removeAttribute('style'); });
@@ -60,11 +61,70 @@
     return p;
   }
 
+  /* ---- Estilos de entrada: el calendario original + los nuevos de intro-estilos.js ---- */
+  const ESTILOS = ['calendario', 'sobre', 'cortina', 'constelacion', 'faro', 'lluvia'];
+  function pickStyle(utc) {
+    let pref = 'auto';
+    try { pref = (JSON.parse(localStorage.getItem('hub_pref') || '{}').intro) || 'auto'; } catch (e) {}
+    try { const m = /[?&]estilo=([a-z]+)/.exec(location.search); if (m) pref = m[1]; } catch (e) {}
+    if (S.forceStyle) pref = S.forceStyle;
+    S.forceStyle = null;
+    if (pref !== 'auto' && ESTILOS.indexOf(pref) >= 0) return pref;
+    const n = Math.round((utc - startUTC()) / 86400000);   // cada día, uno distinto
+    return ESTILOS[((n % ESTILOS.length) + ESTILOS.length) % ESTILOS.length];
+  }
+  function runAlt(name, t) {
+    const root = $('intro-cal'), flash = $('cal-flash');
+    root.classList.add('alt');
+    const host = document.createElement('div'); host.className = 'ia-host'; root.insertBefore(host, root.firstChild);
+    let finished = false, finStarted = false, resolveFn, ctl = null, timers = [], skipEl = $('intro-skip'), skipFn = null, escFn = null;
+    const done = new Promise((r) => { resolveFn = r; });
+    let tc = sharedTickCtx;
+    if (!tc) { try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) tc = sharedTickCtx = new AC(); } catch (e) {} }
+    const wake = () => { if (tc && tc.state === 'suspended') { try { tc.resume(); } catch (e) {} } };
+    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, wake, { once: true, passive: true }));
+    const tono = (f, dur, type, vol) => {
+      if (!tc || tc.state !== 'running' || window.HB_FX_OFF) return;
+      try { const now = tc.currentTime, o = tc.createOscillator(), g = tc.createGain(); o.type = type || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(vol || .05, now); g.gain.exponentialRampToValueAtTime(.0001, now + (dur || .2)); o.connect(g); g.connect(tc.destination); o.start(now); o.stop(now + (dur || .2) + .05); } catch (e) {}
+    };
+    function leave(quick) {
+      if (finished) return; finished = true;
+      if (skipEl && skipFn) skipEl.removeEventListener('click', skipFn);
+      if (escFn) window.removeEventListener('keydown', escFn);
+      try { if (ctl && ctl.stop) ctl.stop(); } catch (e) {}
+      if (flash && flash.animate && !RM) { flash.animate([{ opacity: 0 }, { opacity: quick ? 0.55 : 0.95, offset: 0.4 }, { opacity: 0 }], { duration: quick ? 500 : 1000 }); }
+      timers = [
+        setTimeout(() => root.classList.add('leaving'), quick ? 60 : 380),
+        setTimeout(() => { root.classList.add('gone'); S.introActive = false; resolveFn(); }, quick ? 900 : 1700)
+      ];
+    }
+    function fin() {
+      if (finStarted || finished) return; finStarted = true;
+      if (!CFG.final || !window.Finale || FNc.intro_final === false) { leave(false); return; }
+      const dd = new Date(t), txt = dd.getUTCDate() + ' de ' + MONTHS_UP[dd.getUTCMonth()].toLowerCase() + ' de ' + dd.getUTCFullYear();
+      window.Finale.play(t, document.body, { fechaTxt: txt }).then(() => leave(true)).catch(() => leave(true));
+    }
+    skipFn = () => { if (finStarted) return; leave(true); };
+    if (skipEl) skipEl.addEventListener('click', skipFn);
+    escFn = (e) => { if (e.key === 'Escape' && !finished) leave(true); };
+    window.addEventListener('keydown', escFn);
+    const dd = new Date(t);
+    try {
+      ctl = window.IntroStyles[name](host, {
+        utc: t, dia: dd.getUTCDate(), mes: MONTHS_UP[dd.getUTCMonth()].toLowerCase(), anio: dd.getUTCFullYear(), RM, fin, tono,
+        chime: () => { const E = EXP(); if (E && E.chime) { try { E.chime(); } catch (e) {} } }
+      });
+    } catch (e) { leave(true); }
+    return done;
+  }
+
   function runIntroCore(forUTC) {
     const root = $('intro-cal'), sheet = $('cal-sheet'), rig = $('cal-rig'), flash = $('cal-flash');
     if (!root || !sheet || !rig) { S.introActive = false; return Promise.resolve(); }
 
     const t = Math.max(startUTC(), Math.min(lastUTC(), forUTC == null ? todayUTC() : forUTC));
+    const estilo = pickStyle(t);
+    if (estilo !== 'calendario' && window.IntroStyles && typeof window.IntroStyles[estilo] === 'function') return runAlt(estilo, t);
     // --- calendario del MES COMPLETO de la fecha: noviembre (1 al 30) hasta el 30/11; diciembre solo desde el 1/12 ---
     const td = new Date(t), mY = td.getUTCFullYear(), mM = td.getUTCMonth();
     const monthStart = Date.UTC(mY, mM, 1);
@@ -209,9 +269,11 @@
   /* Ganchos para el panel del regalo: repetir la intro con una fecha concreta. */
   window.IntroCal = {
     isActive: () => !!S.introActive,
+    estilos: ESTILOS.slice(),
     reset: () => { if (!S.introActive && !resetBusy) { resetBusy = true; resetIntroDom(); resetBusy = false; } },
-    simulate(utc) {
+    simulate(utc, estilo) {
       if (S.introActive) return Promise.resolve();
+      if (estilo) S.forceStyle = estilo;
       resetIntroDom();
       return runIntro(utc, { simulate: true });
     }
@@ -226,12 +288,5 @@
   let visto = false; try { visto = sessionStorage.getItem(CFG.storageKey) === '1'; } catch (e) {}
   if (force) visto = false;
   if (visto) { root.classList.add('gone'); return; }          // al volver dentro de la misma visita no se repite
-  const startIntro = () => {
-    runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem(CFG.storageKey, '1'); } catch (e) {} });
-  };
-  // Nuevo inicio opcional (regalo.html): se espera a que termine el preludio.
-  let pre = null;
-  try { pre = typeof window.__INTRO_PRELUDE === 'function' ? window.__INTRO_PRELUDE() : null; } catch (e) { pre = null; }
-  if (pre && typeof pre.then === 'function') Promise.resolve(pre).catch(() => {}).then(startIntro);
-  else startIntro();
+  runIntro().catch(() => { root.classList.add('gone'); }).then(() => { try { sessionStorage.setItem(CFG.storageKey, '1'); } catch (e) {} });
 })();

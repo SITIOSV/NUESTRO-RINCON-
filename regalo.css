@@ -876,3 +876,10 @@
 .admin-choose button.primary { background: var(--gold); color: #2a1608; }
 .admin-choose button.ghost { border-color: rgba(255,245,233,.25); color: rgba(255,245,233,.7); font-weight: 500; }
 .admin-choose button:focus-visible { outline: 2px solid var(--gold-light); outline-offset: 3px; }
+
+/* Recuerdo del 12/12 en el calendario del historial */
+.cal-day.mem { position: relative; box-shadow: 0 0 0 1.5px var(--gold), 0 0 14px rgba(212, 175, 55, .45); }
+.cal-day.mem::before { content: "♥"; position: absolute; top: -5px; right: -3px; font-size: 10px; line-height: 1; color: #ff5a7d; }
+#btn-recuerdo { animation: recPulse 3.2s ease-in-out infinite; }
+@keyframes recPulse { 0%, 100% { box-shadow: 0 0 0 rgba(255, 90, 125, 0); } 50% { box-shadow: 0 0 16px rgba(255, 90, 125, .45); } }
+@media (prefers-reduced-motion: reduce) { #btn-recuerdo { animation: none; } }
