@@ -2823,3 +2823,21 @@ html[data-tema="oceano"] #hb-fx i { color: rgba(140, 230, 245, .55); animation-n
 @keyframes fdBeat { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.22); } 24% { transform: scale(1); } 36% { transform: scale(1.14); } }
 html.no-anim .fd-slot, html.no-anim .fd-slot::after, html.no-anim .fd-ico { animation: none; }
 @media (prefers-reduced-motion: reduce) { .fd-slot, .fd-slot::after, .fd-ico { animation: none; } }
+
+/* Cola de copia a Firebase (pastilla arriba + barra de avance) */
+#hb-sq {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + .5rem); left: 50%;
+  transform: translate(-50%, -180%); opacity: 0; pointer-events: none;
+  z-index: 2147483000; max-width: calc(100vw - 1.5rem); padding: .42rem .9rem;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px;
+  background: rgba(20, 8, 14, .94); color: #fff; font: 600 .78rem/1.25 inherit;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  transition: transform .28s ease, opacity .28s ease;
+}
+#hb-sq.on { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+#hb-sq.run { border-color: #e8c987; }
+#hb-sq.ok { border-color: #6fcf97; }
+#hb-sq.err { border-color: #ff7a7a; }
+.sq-bar { height: 8px; margin: .55rem 0 .2rem; border-radius: 99px; background: rgba(255, 255, 255, .13); overflow: hidden; }
+.sq-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e8c987, #6fcf97); transition: width .3s ease; }
+@media (prefers-reduced-motion: reduce) { #hb-sq, .sq-bar i { transition: none; } }

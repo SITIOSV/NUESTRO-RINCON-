@@ -95,6 +95,19 @@
     const x = await fsGet('cartas/' + fecha);
     return x && typeof x.texto === 'string' && x.texto.trim() ? { ok: true, fecha, hoy: todayStr(), titulo: x.titulo || '', texto: x.texto } : null;   // bloqueada/no escrita: responde Apps Script
   }
+  /* Datos de todo el sitio y adviento: un solo documento cada uno, copiado por Apps Script. Solo se usan si son de HOY. */
+  async function fbJson(path) {
+    const x = await fsGet(path);
+    if (!x || x.dia !== todayStr() || typeof x.json !== 'string') return null;
+    try { return JSON.parse(x.json); } catch (e) { return null; }
+  }
+  async function fbHub() { const j = await fbJson('indice/hub'); return j && j.ok === true && Array.isArray(j.fotos) && Array.isArray(j.lugares) ? j : null; }
+  async function fbAdviento() { const j = await fbJson('indice/adviento'); return j && j.ok === true && Array.isArray(j.dias) ? j : null; }
+  async function fbAdvDia(dia) {
+    const n = Number(dia); if (!(n >= 1 && n <= 24)) return null;
+    const x = await fsGet('adviento/' + n);   // solo existe si la ventana tiene contenido y no está bloqueada; las reglas vigilan la fecha
+    return x && typeof x.tipo === 'string' ? { ok: true, dia: n, tipo: x.tipo, titulo: x.titulo || '', texto: x.texto || '', url: x.url || '', foto: x.foto || '', bloqueado: false } : null;
+  }
   async function fbVisto(fecha) {
     if (!isDate(fecha)) return false;
     try {
@@ -108,13 +121,66 @@
       try {
         if (method === 'GET' && act === 'cartas_dias') { const j = await fbCartasDias(); if (j) return j; }
         else if (method === 'GET' && act === 'carta_dia') { const j = await fbCarta(params.fecha); if (j) return j; }
+        else if (method === 'GET' && act === 'hub') { const j = await fbHub(); if (j) return j; }
+        else if (method === 'GET' && act === 'adviento') { const j = await fbAdviento(); if (j) return j; }
+        else if (method === 'GET' && act === 'adviento_dia') { const j = await fbAdvDia(params.dia); if (j) return j; }
         else if (method === 'POST' && act === 'carta_leida') { if (await fbVisto(body.fecha)) return { ok: true }; }
       } catch (e) { /* sigue con Apps Script */ }
     }
     const wantBusy = opt && opt.busy === false ? false : (opt && typeof opt.busy === 'string') || (method === 'POST' ? !QUIET[act] : !!BUSY_GET[act]);
     const txt = (opt && typeof opt.busy === 'string') ? opt.busy : (BUSY_TXT[act] || 'Guardando…');
     if (wantBusy && window.HBusy) window.HBusy.on(txt);
-    try { return await api0(method, params, body, act); } finally { if (wantBusy && window.HBusy) window.HBusy.off(); }
+    try {
+      const res = await api0(method, params, body, act);
+      if (FS && method === 'POST' && res && res.ok === true) fbCopiarLuego(act);   // la copia a Firebase va por detrás: guardar no espera
+      return res;
+    } finally { if (wantBusy && window.HBusy) window.HBusy.off(); }
+  }
+  /* ---- Cola de copia a Firebase: tras guardar, la copia va por detrás. Una pastillita arriba muestra cómo va; al tocarla se ve la lista. ---- */
+  const SIN_COPIA = { fb_copiar: 1, fb_sync: 1, fb_estado: 1, carta_leida: 1, responder: 1, push_registrar: 1, push_quitar: 1, disp_canjear: 1, disp_vincular: 1, disp_revocar: 1, disp_listar: 1, admin_entrar: 1, notif_prueba: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, backup_exportar: 1, pend_nota: 1, pend_foto: 1 };
+  const SQ_TXT = { fav: 'Favorito', meta_toggle: 'Meta', meta_guardar: 'Meta', meta_borrar: 'Meta', capsula_crear: 'Cápsula', capsula_borrar: 'Cápsula', cancion_guardar: 'Canción', cancion_borrar: 'Canción', lugar_guardar: 'Lugar', lugar_borrar: 'Lugar', foto_guardar: 'Foto', foto_subir: 'Foto', foto_borrar: 'Foto', categoria_agregar: 'Categoría', fecha_guardar: 'Fecha', fecha_borrar: 'Fecha', config_guardar: 'Ajustes', carta_guardar: 'Carta', cartas_importar: 'Cartas importadas', carta_bloqueo: 'Bloqueo de carta', adviento_guardar: 'Adviento', pend_aprobar: 'Aprobación', pend_rechazar: 'Rechazo', sorpresa_set: 'Sorpresa 12/12', aniv_guardar: 'Aniversario', acceso_set: 'Acceso', push_guardar: 'Avisos', notif_guardar: 'Avisos', backup_restaurar: 'Respaldo restaurado' };
+  const SQ = []; let sqCur = null, sqT = 0, sqHide = 0, sqId = 0, sqOpen = false;
+  const sqNombre = (a) => Array.from(new Set(a.map((x) => SQ_TXT[x] || x))).join(', ');
+  const sqVisible = () => { try { return !!(admin || quienEs() === 'yo'); } catch (e) { return false; } };
+  const sqHora = () => new Date().toLocaleTimeString('es-SV', { hour: '2-digit', minute: '2-digit' });
+  function sqPaint() {
+    let b = $('hb-sq');
+    if (!b) { b = document.createElement('button'); b.id = 'hb-sq'; b.type = 'button'; b.setAttribute('aria-live', 'polite'); b.onclick = () => sqPanel(); document.body.appendChild(b); }
+    clearTimeout(sqHide);
+    const esp = SQ.filter((x) => x.estado === 'espera' || x.estado === 'enviando'), err = SQ.filter((x) => x.estado === 'error');
+    if (!sqVisible() || !SQ.length) b.className = '';
+    else {
+      b.className = 'on ' + (err.length ? 'err' : esp.length ? 'run' : 'ok');
+      b.textContent = err.length ? '⚠️ Falló una copia a Firebase · toca para ver' : esp.length ? '☁️ Subiendo a Firebase… ' + (SQ.length - esp.length) + '/' + SQ.length + ' · toca para ver' : '✅ Todo copiado a Firebase';
+      if (!err.length && !esp.length && !sqOpen) sqHide = setTimeout(() => { b.className = ''; }, 4000);
+    }
+    if (sqOpen) sqPanel(true);
+  }
+  function sqPanel(rep) {
+    if (rep === true && !$('sq-l')) { sqOpen = false; return; }
+    const tot = SQ.length, hechos = SQ.filter((x) => x.estado === 'ok').length, pct = tot ? Math.round((hechos * 100) / tot) : 100;
+    const IC = { espera: '⏳', enviando: '🔄', ok: '✅', error: '❌' }, TX = { espera: 'En espera', enviando: 'Subiendo…', ok: 'Listo', error: 'No se pudo' };
+    const filas = SQ.slice().reverse().map((x) => '<div class="hb-item" style="cursor:default">' + IC[x.estado] + ' ' + esc(sqNombre(x.acts)) + '<small>' + TX[x.estado] + (x.partes ? ' · ' + esc(x.partes) : '') + (x.msg ? ' · ' + esc(x.msg) : '') + ' · ' + esc(x.hora) + '</small></div>').join('');
+    modal('<h3>☁️ Copia a Firebase</h3><p class="hb-small">Cada cambio que guardas se copia por detrás para que la web cargue rápido. Aquí ves cómo va.</p><div class="sq-bar"><i style="width:' + pct + '%"></i></div><p class="hb-small">' + hechos + ' de ' + tot + ' listos</p><div class="hb-list" id="sq-l">' + (filas || '<p class="hb-small">No hay nada pendiente.</p>') + '</div><div class="ad-quick"><button class="hb-btn" id="sq-go" type="button">⬆️ Subir ahora</button><button class="hb-btn ghost" id="sq-x" type="button">Cerrar</button></div>');
+    sqOpen = true; $('sq-x').onclick = () => { sqOpen = false; closeModal(); sqPaint(); }; $('sq-go').onclick = sqAhora;
+  }
+  async function sqEnviar(it) {
+    if (!it) return;
+    if (it === sqCur) { sqCur = null; clearTimeout(sqT); }
+    it.estado = 'enviando'; it.msg = ''; sqPaint();
+    let j = null;
+    try { j = await api0('POST', null, { action: 'fb_copiar', a: it.acts.slice(0, 12) }, 'fb_copiar'); } catch (e) { j = null; }
+    if (j && j.omitido && it.intentos < 4) { it.intentos++; it.estado = 'espera'; sqPaint(); setTimeout(() => sqEnviar(it), 1500); return; }   // el servidor pidió esperar un segundo
+    if (j && j.ok === true && !j.omitido) { it.estado = 'ok'; it.partes = (j.partes || []).join(', '); }
+    else { it.estado = 'error'; it.msg = j ? (j.error === 'sin_cuenta' ? 'falta la cuenta de servicio de Firebase' : 'Firebase no respondió') : 'sin conexión'; }
+    sqPaint();
+  }
+  function sqAhora() { if (sqCur) sqEnviar(sqCur); SQ.filter((x) => x.estado === 'error').forEach((x) => sqEnviar(x)); }
+  function fbCopiarLuego(act) {
+    if (!act || SIN_COPIA[act] || /_(listar|leer)$/.test(act)) return;
+    if (!sqCur) { sqCur = { id: ++sqId, acts: [], estado: 'espera', intentos: 0, hora: sqHora(), partes: '', msg: '' }; SQ.push(sqCur); if (SQ.length > 15) SQ.shift(); }
+    if (!sqCur.acts.includes(act)) sqCur.acts.push(act);
+    clearTimeout(sqT); const it = sqCur; sqT = setTimeout(() => sqEnviar(it), 1200); sqPaint();   // varios cambios seguidos se juntan en uno
   }
   async function api0(method, params, body, act) {
     const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), method === 'POST' ? (act === 'foto_subir' || act === 'pend_foto' || act === 'cartas_importar' ? 70000 : 35000) : 20000);
@@ -586,6 +652,19 @@
   }
   async function openCarta(k) {
     let c = null;
+    const previa = cartaCache()[k];
+    if (previa && previa.texto && isDate(k) && k <= todayStr()) {   // ya la abrió antes: se muestra al instante y se revisa por detrás
+      if ((!admin || quienEs() === 'ella') && FN().lecturas) api('POST', null, { action: 'carta_leida', fecha: k }).catch(() => {});
+      api('GET', { action: 'carta_dia', fecha: k }).then((j) => {
+        try {
+          const cc = cartaCache();
+          if (j && j.ok === true && j.texto) { cc[k] = { titulo: j.titulo, texto: j.texto }; localStorage.setItem('hub_cartas', JSON.stringify(cc)); }
+          else if (j && j.ok === true && (j.bloqueada || j.vacia)) { delete cc[k]; localStorage.setItem('hub_cartas', JSON.stringify(cc)); }
+        } catch (e) {}
+      }).catch(() => {});
+      showCarta({ fecha: k, titulo: previa.titulo, texto: previa.texto });
+      return;
+    }
     try {
       const j = await api('GET', { action: 'carta_dia', fecha: k });
       if (j && j.ok === true) {
@@ -1946,6 +2025,14 @@
     let hayCache = false; try { hayCache = !!localStorage.getItem(LS); } catch (e) {}
     const introOn = PAGE === 'home' && $('intro-cal') && !$('intro-cal').classList.contains('gone');
     if (!hayCache && !introOn && window.HBusy) window.HBusy.run('Cargando nuestro rincón…', () => first);
+    first.then(() => {   // en reposo: se guardan en el teléfono las últimas cartas para abrirlas al instante
+      (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => {
+        try {
+          const ult = dispCartas().slice(-3).map((x) => x.fecha), cc = cartaCache();
+          ult.filter((f) => !cc[f]).forEach((f) => api('GET', { action: 'carta_dia', fecha: f }).then((j) => { if (j && j.ok === true && j.texto) { const c2 = cartaCache(); c2[f] = { titulo: j.titulo, texto: j.texto }; localStorage.setItem('hub_cartas', JSON.stringify(c2)); } }).catch(() => {}));
+        } catch (e) {}
+      });
+    });
     first.then(() => { devAplicar(); devVincularUrl(); applyLook(); buildNav(); if (!pick && !$('hb-modal').classList.contains('on') && !$('hb-letter').classList.contains('on') && !$('hb-viewer').classList.contains('on')) rerender(); });
     if (PAGE === 'home') {   // la ayuda de primera vez sale cuando termina la animación de entrada
       let seen = false; try { seen = localStorage.getItem('hub_visto') === '1'; } catch (e) {}
