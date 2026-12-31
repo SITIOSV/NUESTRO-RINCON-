@@ -430,9 +430,9 @@
         return '';
       },
       adviento: () => {
-        const t = todayStr(); if (!FN().adviento || (!admin && (t < '2026-12-01' || t > '2026-12-31'))) return '';
-        const n = t >= '2026-12-01' && t <= '2026-12-24' ? Number(t.slice(8)) : 0;
-        return '<div class="hb-card av-home"><h3>🎄 Calendario de adviento</h3><p>' + (n ? 'Hoy se abre la ventana del <b>' + n + '</b> 🎁' : t < '2026-12-01' ? '(Vista previa: aparece para ella el 1 de diciembre)' : 'Puedes volver a ver todas las ventanas 💖') + '</p><button class="hb-btn" data-go="adviento" type="button">🎄 Abrir el calendario</button></div>';
+        const t = todayStr(); if (!FN().adviento || (!admin && !advVisible(t))) return '';
+        const n = t >= advY(t) + '-12-01' && t <= advY(t) + '-12-24' ? Number(t.slice(8)) : 0;
+        return '<div class="hb-card av-home"><h3>🎄 Calendario de adviento</h3><p>' + (n ? 'Hoy se abre la ventana del <b>' + n + '</b> 🎁' : t < advY(t) + '-12-01' ? '(Vista previa: aparece para ella el 1 de diciembre)' : 'Puedes volver a ver todas las ventanas 💖') + '</p><button class="hb-btn" data-go="adviento" type="button">🎄 Abrir el calendario</button></div>';
       },
       cartas: () => {
         const hoy = hoyCartas(), t = dispCartas().find((x) => x.fecha === hoy);
@@ -1268,7 +1268,9 @@
     if (s && typeof s === 'object') Object.keys(s).forEach((k) => { f[k] = s[k] === true || s[k] === 'TRUE' || s[k] === 1 || s[k] === 'true'; });
     return f;
   }
-  const featOn = (p) => (!p[5] || FN()[p[5]]) && (p[0] !== 'resumen' || admin || todayStr().slice(5) === '12-31' || P_ANIO());
+  const advY = (t) => String(t || todayStr()).slice(0, 4);
+  const advVisible = (t) => { t = t || todayStr(); return t >= advY(t) + '-12-01' && t <= advY(t) + '-12-31'; };
+  const featOn = (p) => (!p[5] || FN()[p[5]]) && (p[0] !== 'adviento' || admin || advVisible()) && (p[0] !== 'resumen' || admin || todayStr().slice(5) === '12-31' || P_ANIO());
   const P_ANIO = () => { const t = todayStr(); return t > '2026-12-31'; };
   const emptyHtml = (ico, t, s) => '<div class="hb-empty"><div class="ei" aria-hidden="true">' + ico + '</div><b>' + esc(t) + '</b><p>' + esc(s || '') + '</p></div>';
   const skelHtml = () => '<div class="hb-skel"></div><div class="hb-skel s2"></div><div class="hb-skel s3"></div>';
@@ -1640,7 +1642,7 @@
   /* ================= v15.1 · CALENDARIO DE ADVIENTO (adviento.html) ================= */
   const ADV_TIPOS = { recuerdo: ['📸', 'Recuerdo'], voz: ['🎙', 'Nota de voz'], salida: ['💃', 'Salida'], musica: ['🎵', 'Música'], plan: ['🎬', 'Plan a distancia'], carta: ['💌', 'Mini carta'] };
   let AV = { ok: false, hoy: '', dias: [] }, avBusy = false;
-  const advFecha = (n) => '2026-12-' + (n < 10 ? '0' : '') + n;
+  const advFecha = (n) => advY() + '-12-' + (n < 10 ? '0' : '') + n;
   async function avLoad(force) {
     if (avBusy) return; avBusy = true;
     try {
@@ -1651,10 +1653,11 @@
   }
   function vAdviento() {
     const w = W();
+    if (!admin && !advVisible()) { const yy = Number(advY()), nx = (todayStr() > yy + '-12-31' ? yy + 1 : yy); w.innerHTML = '<div class="hb-card" style="text-align:center"><h3>🎄 Calendario de adviento</h3><p>Vuelve el <b>1 de diciembre de ' + nx + '</b>. Hasta entonces, sigue guardando momentos conmigo. 💖</p></div>'; return; }
     if (!AV.ok) { try { const c = JSON.parse(localStorage.getItem('hub_adv') || 'null'); if (c && c.dias && !admin) AV = Object.assign({}, c, { ok: false }); } catch (e) {} }
     const hoy = AV.hoy || todayStr(), dias = AV.dias.length ? AV.dias : Array.from({ length: 24 }, (_, i) => ({ dia: i + 1, estado: 'pronto' }));
-    const hoyN = hoy >= '2026-12-01' && hoy <= '2026-12-24' ? Number(hoy.slice(8)) : 0;
-    w.innerHTML = '<div class="hb-card av-head"><h3>🎄 Calendario de adviento</h3><p>' + (hoy < '2026-12-01' ? 'Empieza el 1 de diciembre. Cada día se abre una sorpresa nueva (faltan ' + pl(daysBetween(hoy, '2026-12-01'), 'día', 'días') + ').' : hoy > '2026-12-24' ? 'Ya se abrieron todas las ventanas. Puedes volver a verlas cuando quieras. 💖' : 'Hoy puedes abrir la ventana del ' + hoyN + ' 🎁') + '</p>' + (admin ? '<p class="hb-small">Modo admin: toca cualquier ventana para ver su vista previa o editarla. 🔒 = bloqueada a mano · 👀 = aún no llega · ✎ = vacía.</p>' : '') + '</div><div class="av-grid" id="av-g"></div>';
+    const hoyN = hoy >= advY(hoy) + '-12-01' && hoy <= advY(hoy) + '-12-24' ? Number(hoy.slice(8)) : 0;
+    w.innerHTML = '<div class="hb-card av-head"><h3>🎄 Calendario de adviento</h3><p>' + (hoy < advY(hoy) + '-12-01' ? 'Empieza el 1 de diciembre. Cada día se abre una sorpresa nueva (faltan ' + pl(daysBetween(hoy, advY(hoy) + '-12-01'), 'día', 'días') + ').' : hoy > advY(hoy) + '-12-24' ? 'Ya se abrieron todas las ventanas. Puedes volver a verlas cuando quieras. 💖' : 'Hoy puedes abrir la ventana del ' + hoyN + ' 🎁') + '</p>' + (admin ? '<p class="hb-small">Modo admin: toca cualquier ventana para ver su vista previa o editarla. 🔒 = bloqueada a mano · 👀 = aún no llega · ✎ = vacía.</p>' : '') + '</div><div class="av-grid" id="av-g"></div>';
     $('av-g').innerHTML = dias.map((d) => {
       const n = d.dia, st = d.estado, open = st === 'abierto', t = open || admin ? ADV_TIPOS[d.tipo] : null;
       let ic = open ? (t ? t[0] : '🎁') : st === 'bloqueado' ? '🔒' : st === 'pronto' ? (admin ? '✎' : '✨') : (admin ? '👀' : '🎁');
@@ -1885,10 +1888,109 @@
       (j.dias_juntos != null ? big(j.dias_juntos, 'días juntos') : '') + big(j.cartas_abiertas + ' / ' + j.cartas_total, 'cartas abiertas') + big(j.fotos, 'fotos guardadas') + big(j.lugares_total, 'lugares visitados') + big(j.metas_cumplidas.length, 'metas cumplidas') + big(j.respuestas, 'respuestas tuyas') + '</div>' +
       (j.mes_fotos ? '<div class="hb-card"><p>📸 El mes con más recuerdos fue <b>' + MES[Number(j.mes_fotos)] + '</b>.</p></div>' : '') +
       (j.cartas_favoritas.length ? '<div class="hb-card"><h3>♥ Tus cartas favoritas</h3>' + j.cartas_favoritas.map((c) => '<div class="hb-item" style="cursor:default">' + fmtDate(c.fecha) + '<small>' + esc(c.titulo) + '</small></div>').join('') + '</div>' : '') +
-      (j.lugares.length ? '<div class="hb-card"><h3>📍 Lugares</h3><p>' + j.lugares.map((l) => '<span class="hb-chip">' + esc(l) + '</span>').join(' ') + '</p></div>' : '') +
+      '<div id="rs-lug"></div><div id="rs-fin"></div>' +
       (j.metas_cumplidas.length ? '<div class="hb-card"><h3>🎯 Metas cumplidas</h3>' + j.metas_cumplidas.map((m) => '<p>✔ ' + esc(m) + '</p>').join('') + '</div>' : '') +
       '<div class="hb-card"><p style="text-align:center">Te amo, bebé. Vamos por otro año juntos. 💖</p></div>';
+    rsLugares(String(j.anio));
+    rsFin(String(j.anio));
     window.FX && FX.ok();
+  }
+
+  /* ================= v16.9 · Nuestro año: lugares con sus fotos + carta de fin de año ================= */
+  function rsLugares(y) {
+    const host = $('rs-lug'); if (!host) return;
+    const del = photos().filter((p) => String(p.fecha || '').slice(0, 4) === y);
+    const por = {}, sin = [];
+    del.forEach((p) => { const l = p.lugar_id && lugarById(p.lugar_id); if (l) (por[l.id] = por[l.id] || { l, fs: [] }).fs.push(p); else sin.push(p); });
+    const grupos = Object.keys(por).map((k) => por[k]).sort((a, b) => b.fs.length - a.fs.length);
+    const lista = []; const bloques = [];
+    const bloque = (titulo, sub, fs) => { const ini = lista.length; fs.forEach((p) => lista.push(p)); return '<div class="rs-lugar"><h4>' + titulo + '</h4>' + (sub ? '<p class="hb-small">' + sub + '</p>' : '') + '<div class="rs-fotos">' + fs.map((p, i) => '<button class="hb-ph" type="button" data-i="' + (ini + i) + '" aria-label="Foto ' + esc(p.archivo) + '"><img loading="lazy" decoding="async" alt="" src="' + thumbSrc(p) + '"></button>').join('') + '</div></div>'; };
+    grupos.forEach((g) => { const fe = (g.l.fechas || []).filter((f) => String(f).slice(0, 4) === y).map(fmtDate).join(' · '); bloques.push(bloque('📍 ' + esc(g.l.nombre), (fe ? esc(fe) : '') + (g.l.nota ? (fe ? ' — ' : '') + esc(g.l.nota) : ''), g.fs)); });
+    if (sin.length) bloques.push(bloque('✨ Otros momentos', 'Fotos de este año sin un lugar asignado.', sin));
+    host.innerHTML = '<div class="hb-card"><h3>📍 Lugares y fotos de ' + esc(y) + '</h3>' + (bloques.length ? '<p class="hb-small">' + del.length + ' fotos de este año, ordenadas por el lugar de donde vienen.</p>' + bloques.join('') : '<p>Todavía no hay fotos con fecha de ' + esc(y) + '.</p>') + '</div>';
+    host.querySelectorAll('.hb-ph').forEach((b) => { b.querySelector('img').addEventListener('error', () => b.classList.add('bad')); b.addEventListener('click', () => openViewer(lista, Number(b.dataset.i))); });
+  }
+  /* Música original (sintetizada, sin derechos): pad suave + campanitas de caja de música, lenta, tipo fin de año/Navidad tranquila. */
+  const FinMus = (() => {
+    let ac = null, master = null, timer = null, au = null, on = false, step = 0, t0 = 0;
+    const NOTAS = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880 };
+    const ACORDES = [['C4', 'E4', 'G4'], ['A4', 'C5', 'E5'], ['F4', 'A4', 'C5'], ['G4', 'B4', 'D5']].map((a) => a.map((n) => NOTAS[n] / 2));
+    const MEL = ['E5', 'G5', 'E5', 'D5', 'C5', 'D5', 'E5', null, 'A4', 'C5', 'E5', 'D5', 'C5', 'A4', 'G4', null, 'A4', 'C5', 'A4', 'G4', 'F4', 'G4', 'A4', null, 'B4', 'D5', 'G5', 'E5', 'D5', 'B4', 'C5', null];
+    function pad(f, t, d) { [0, 3].forEach((det) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f; o.detune.value = det; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 1.4); g.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.1); }); }
+    function bell(f, t) { [[1, 0.11], [2.76, 0.03], [5.4, 0.012]].forEach((p) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f * p[0]; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(p[1], t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4); o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.5); }); }
+    function tick() {
+      if (!on || !ac) return; const beat = 0.62;
+      while (t0 < ac.currentTime + 1.2) {
+        const k = step % 32; if (k % 8 === 0) { const ch = ACORDES[(k / 8) | 0]; ch.forEach((f) => pad(f, t0, beat * 8.4)); pad(ch[0] / 2, t0, beat * 8.4); }
+        const m = MEL[k]; if (m) bell(NOTAS[m], t0 + (k % 2 ? 0.02 : 0)); step++; t0 += beat;
+      }
+    }
+    return {
+      get on() { return on; },
+      start(url) {
+        if (on) return; on = true;
+        if (url) { try { au = new Audio(url); au.loop = true; au.volume = 0; au.play().catch(() => {}); let v = 0; const iv = setInterval(() => { v = Math.min(0.7, v + 0.05); if (au) au.volume = v; if (v >= 0.7 || !au) clearInterval(iv); }, 200); return; } catch (e) {} }
+        try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ac = ac || new AC(); if (ac.state === 'suspended') ac.resume(); master = ac.createGain(); master.gain.setValueAtTime(0.0001, ac.currentTime); master.gain.linearRampToValueAtTime(0.9, ac.currentTime + 3); master.connect(ac.destination); step = 0; t0 = ac.currentTime + 0.2; tick(); timer = setInterval(tick, 400); } catch (e) {}
+      },
+      stop() {
+        if (!on) return; on = false; clearInterval(timer); timer = null;
+        if (au) { const a = au; au = null; let v = a.volume; const iv = setInterval(() => { v -= 0.08; if (v <= 0) { clearInterval(iv); a.pause(); } else a.volume = v; }, 120); }
+        if (ac && master) { const m = master; master = null; try { m.gain.cancelScheduledValues(ac.currentTime); m.gain.setValueAtTime(m.gain.value, ac.currentTime); m.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 1.5); } catch (e) {} setTimeout(() => { try { m.disconnect(); } catch (e) {} }, 1800); }
+      }
+    };
+  })();
+  async function rsFin(y) {
+    const host = $('rs-fin'); if (!host) return;
+    let c = null;
+    try { c = admin ? await adminPost('fin_leer', { anio: y }) : await api('GET', { action: 'carta_fin', anio: y }); } catch (e) {}
+    if (cur !== 'resumen' || !host.isConnected) return;
+    const edit = admin ? '<button class="hb-btn ghost" id="fin-ed" type="button">✎ Editar carta de fin de año</button>' : '';
+    if (!c || c.ok !== true) { host.innerHTML = ''; return; }
+    const lista = admin ? !c.vacia : !c.pronto;
+    const aviso = admin ? (c.vacia ? 'Aún no has escrito la carta. Pégala con ✎ Editar.' : c.bloqueado ? 'Bloqueada a mano: ella no la ve.' : 'Ella la verá el ' + fmtDate(c.fecha) + '.') : '';
+    if (!lista) {
+      host.innerHTML = '<div class="hb-card" style="text-align:center"><h3>💌 Carta de fin de año</h3><p>' + (c.fecha && !c.sin_texto ? 'Se abre el <b>' + esc(fmtDate(c.fecha)) + '</b>.' : 'Muy pronto… 💖') + '</p>' + (aviso ? '<p class="hb-small">' + esc(aviso) + '</p>' : '') + edit + '</div>';
+    } else {
+      host.innerHTML = '<div class="hb-card" style="text-align:center"><h3>💌 Carta de fin de año</h3><p>Tengo algo que decirte antes de que termine el año…</p><button class="hb-btn" id="fin-ver" type="button">💌 Abrir la carta</button>' + (aviso ? '<p class="hb-small">' + esc(aviso) + '</p>' : '') + (edit ? '<p>' + edit + '</p>' : '') + '</div>';
+      $('fin-ver').addEventListener('click', () => finAbrir(c));
+    }
+    const eb = $('fin-ed'); if (eb) eb.addEventListener('click', () => finEditar(y, c));
+  }
+  function finEditar(y, c) {
+    const m = modal('<h3>✎ Carta de fin de año ' + esc(y) + '</h3><label>Se abre el día<input class="hb-in" id="fe-f" type="date" value="' + esc(c.fecha || y + '-12-31') + '"></label><label>Título<input class="hb-in" id="fe-t" maxlength="120" value="' + esc(c.titulo || 'Carta de fin de año') + '"></label><label>Carta (deja una línea en blanco entre párrafos)<textarea class="hb-in" id="fe-x" rows="12" maxlength="12000" style="width:100%">' + esc(c.texto || '') + '</textarea></label><label>Música propia (enlace https a un .mp3, opcional; vacío = música suave incluida)<input class="hb-in" id="fe-m" type="url" value="' + esc(c.musica || '') + '"></label><label style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="fe-b"' + (c.bloqueado ? ' checked' : '') + '> Bloqueada (ella no la ve)</label><div class="err" id="fe-e"></div><div class="row"><button class="hb-btn ghost" id="fe-c" type="button">Cancelar</button><button class="hb-btn" id="fe-g" type="button">Guardar</button></div>');
+    $('fe-c').addEventListener('click', closeModal);
+    $('fe-g').addEventListener('click', async () => {
+      const b = $('fe-g'); b.disabled = true;
+      const r = await adminPost('fin_guardar', { anio: y, fecha: $('fe-f').value, titulo: $('fe-t').value, texto: $('fe-x').value, musica: $('fe-m').value.trim(), bloqueado: $('fe-b').checked }).catch(() => null);
+      if (r && r.ok === true) { closeModal(); toast('Carta guardada 💌'); rsFin(y); } else { b.disabled = false; $('fe-e').textContent = r && r.error === 'url' ? 'El enlace de música no es válido (debe empezar con https://).' : r && r.error === 'fecha' ? 'Fecha no válida.' : 'No se pudo guardar. Intenta otra vez.'; }
+    });
+  }
+  function finAbrir(c) {
+    const ov = document.createElement('div'); ov.className = 'fin-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Carta de fin de año');
+    ov.innerHTML = '<button class="fin-x" type="button" aria-label="Cerrar">✕</button><button class="fin-mu" type="button" aria-label="Música">🔊</button><div class="fin-env" id="fin-env" role="button" tabindex="0" aria-label="Abrir el sobre"><div class="fin-back"></div><div class="fin-paper"></div><div class="fin-front"></div><div class="fin-flap"></div><div class="fin-seal">💖</div></div><p class="fin-hint" id="fin-hint">Toca el sobre</p><div class="fin-sheet" id="fin-sheet" hidden><h2></h2><div class="fin-txt" id="fin-txt"></div><button class="hb-btn ghost fin-all" id="fin-all" type="button">Mostrar todo</button></div>';
+    document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+    let tms = [], abierta = false;
+    const cerrar = () => { tms.forEach(clearTimeout); FinMus.stop(); ov.remove(); document.body.style.overflow = ''; };
+    ov.querySelector('.fin-x').addEventListener('click', cerrar);
+    const mu = ov.querySelector('.fin-mu'); mu.addEventListener('click', () => { if (FinMus.on) { FinMus.stop(); mu.textContent = '🔇'; } else { FinMus.start(c.musica); mu.textContent = '🔊'; } });
+    const abrir = () => {
+      if (abierta) return; abierta = true; FinMus.start(c.musica); window.FX && FX.open && FX.open();
+      const env = $('fin-env'); env.classList.add('open'); $('fin-hint').remove();
+      tms.push(setTimeout(() => env.classList.add('out'), RM ? 0 : 900));
+      tms.push(setTimeout(() => {
+        env.style.display = 'none'; const sh = $('fin-sheet'); sh.hidden = false; sh.querySelector('h2').textContent = c.titulo || 'Carta de fin de año';
+        const ps = String(c.texto || '').replace(/\r/g, '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean), tx = $('fin-txt');
+        const els = ps.map((p) => { const e = document.createElement('p'); e.className = 'fin-p'; e.innerHTML = esc(p).replace(/\n/g, '<br>'); tx.appendChild(e); return e; });
+        const mostrar = (i) => { if (els[i]) { els[i].classList.add('on'); if (!RM) els[i].scrollIntoView({ behavior: 'smooth', block: 'center' }); } };
+        const todo = () => { tms.forEach(clearTimeout); els.forEach((e) => e.classList.add('on')); $('fin-all').remove(); };
+        $('fin-all').addEventListener('click', todo);
+        if (RM) { todo(); return; }
+        let acum = 400; els.forEach((e, i) => { tms.push(setTimeout(() => mostrar(i), acum)); acum += 1400 + Math.min(5200, e.textContent.length * 38); });
+        tms.push(setTimeout(() => { const b = $('fin-all'); if (b) b.remove(); }, acum));
+      }, RM ? 0 : 2200));
+    };
+    $('fin-env').addEventListener('click', abrir); $('fin-env').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } });
+    document.addEventListener('keydown', function esc1(e) { if (!ov.isConnected) { document.removeEventListener('keydown', esc1); return; } if (e.key === 'Escape') { cerrar(); document.removeEventListener('keydown', esc1); } });
   }
 
   /* ================= v15.6 · Instalar la app y notificaciones al celular (ntfy) ================= */
