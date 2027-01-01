@@ -2875,3 +2875,4 @@ html.no-anim .fd-slot, html.no-anim .fd-slot::after, html.no-anim .fd-ico { anim
 .fin-p.on { opacity: 1; transform: none; }
 .fin-all { display: block; margin: .6rem auto 0; }
 @media (prefers-reduced-motion: reduce) { .fin-env, .fin-hint { animation: none; } .fin-p { transition: none; opacity: 1; transform: none; } }
+.fin-p{white-space:pre-line}

@@ -1970,7 +1970,7 @@
     ov.innerHTML = '<button class="fin-x" type="button" aria-label="Cerrar">✕</button><button class="fin-mu" type="button" aria-label="Música">🔊</button><div class="fin-env" id="fin-env" role="button" tabindex="0" aria-label="Abrir el sobre"><div class="fin-back"></div><div class="fin-paper"></div><div class="fin-front"></div><div class="fin-flap"></div><div class="fin-seal">💖</div></div><p class="fin-hint" id="fin-hint">Toca el sobre</p><div class="fin-sheet" id="fin-sheet" hidden><h2></h2><div class="fin-txt" id="fin-txt"></div><button class="hb-btn ghost fin-all" id="fin-all" type="button">Mostrar todo</button></div>';
     document.body.appendChild(ov); document.body.style.overflow = 'hidden';
     let tms = [], abierta = false;
-    const cerrar = () => { tms.forEach(clearTimeout); FinMus.stop(); ov.remove(); document.body.style.overflow = ''; };
+    const cerrar = () => { tms.forEach((x) => { if (typeof x === 'number') clearTimeout(x); }); FinMus.stop(); ov.remove(); document.body.style.overflow = ''; };
     ov.querySelector('.fin-x').addEventListener('click', cerrar);
     const mu = ov.querySelector('.fin-mu'); mu.addEventListener('click', () => { if (FinMus.on) { FinMus.stop(); mu.textContent = '🔇'; } else { FinMus.start(c.musica); mu.textContent = '🔊'; } });
     const abrir = () => {
@@ -1980,13 +1980,20 @@
       tms.push(setTimeout(() => {
         env.style.display = 'none'; const sh = $('fin-sheet'); sh.hidden = false; sh.querySelector('h2').textContent = c.titulo || 'Carta de fin de año';
         const ps = String(c.texto || '').replace(/\r/g, '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean), tx = $('fin-txt');
-        const els = ps.map((p) => { const e = document.createElement('p'); e.className = 'fin-p'; e.innerHTML = esc(p).replace(/\n/g, '<br>'); tx.appendChild(e); return e; });
-        const mostrar = (i) => { if (els[i]) { els[i].classList.add('on'); if (!RM) els[i].scrollIntoView({ behavior: 'smooth', block: 'center' }); } };
-        const todo = () => { tms.forEach(clearTimeout); els.forEach((e) => e.classList.add('on')); $('fin-all').remove(); };
+        const els = ps.map((p) => { const e = document.createElement('p'); e.className = 'fin-p on'; e.innerHTML = '<span class="ft"></span><span class="fr" style="visibility:hidden"></span>'; tx.appendChild(e); return { e, t: e.querySelector('.ft'), r: e.querySelector('.fr'), s: p }; });
+        els.forEach((o) => { o.r.textContent = o.s; });
+        const all = els.map((o) => o.s).join('');
+        const todo = () => { clearInterval(iv); els.forEach((o) => { o.t.textContent = o.s; o.r.textContent = ''; }); const b = $('fin-all'); if (b) b.remove(); };
+        let iv = null;
         $('fin-all').addEventListener('click', todo);
         if (RM) { todo(); return; }
-        let acum = 400; els.forEach((e, i) => { tms.push(setTimeout(() => mostrar(i), acum)); acum += 1400 + Math.min(5200, e.textContent.length * 38); });
-        tms.push(setTimeout(() => { const b = $('fin-all'); if (b) b.remove(); }, acum));
+        let pi = 0, ci = 0;
+        iv = setInterval(() => {
+          const o = els[pi]; if (!o) { clearInterval(iv); const b = $('fin-all'); if (b) b.remove(); return; }
+          ci = Math.min(o.s.length, ci + 2); o.t.textContent = o.s.slice(0, ci); o.r.textContent = o.s.slice(ci);
+          if (ci >= o.s.length) { pi++; ci = 0; }
+        }, 22);
+        tms.push({ _iv: 1 });
       }, RM ? 0 : 2200));
     };
     $('fin-env').addEventListener('click', abrir); $('fin-env').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } });
