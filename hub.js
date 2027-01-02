@@ -67,7 +67,7 @@
     };
   })();
   const dQ = []; let dRun = 0;
-  const imgsDe = (id) => Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((x) => (x.getAttribute('src') || '').endsWith('#drive_' + id));
+  const imgsDe = (id) => Array.from(document.querySelectorAll('#hub img, #hb-viewer img, #hb-modal img')).filter((x) => (x.getAttribute('src') || '').endsWith('#drive_' + id));
   let sinLote = false, dSched = false;
   function dPon(id, d) { if (d) { driveCache[id] = d; if (d.length < 450000) idb.set(id, d); imgsDe(id).forEach((x) => { x.src = d; }); } driveBusy[id] = false; }
   function dPump() { if (dSched) return; dSched = true; setTimeout(() => { dSched = false; while (dRun < (sinLote ? 8 : 3) && dQ.length) { dRun++; dLote(dQ.splice(0, sinLote ? 1 : 6)).catch(() => {}).then(() => { dRun--; dPump(); }); } }, 30); }
@@ -91,7 +91,7 @@
     dPump();
   }
   function hydrate() {
-    const imgs = Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((im) => /#drive_/.test(im.getAttribute('src') || ''));
+    const imgs = Array.from(document.querySelectorAll('#hub img, #hb-viewer img, #hb-modal img')).filter((im) => /#drive_/.test(im.getAttribute('src') || ''));
     if (!imgs.length) return;
     if (!('IntersectionObserver' in window)) { imgs.forEach(dVer); return; }
     dIO = dIO || new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { dIO.unobserve(e.target); dVer(e.target); } }), { rootMargin: '1200px 0px' });
@@ -1183,8 +1183,8 @@
   }
   function finViaje(v) {
     const cual = mapYear ? 'de ' + mapYear : 'de este año';
-    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar animación</button><button class="hb-btn" id="vj-real" type="button">🎥 Generar video con sonido</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
-    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual); $('vj-real').onclick = () => videoViaje(v, cual, true);
+    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Preparar mi video</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
+    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => prepararVideo(v, cual);
   }
   /* Codifica el video cuadro por cuadro (WebCodecs): funciona en el teléfono, no graba la pantalla y sale limpio. */
   function cargarMux() {
@@ -1197,14 +1197,14 @@
     for (let k = 0, t = 0; t < seg - .4; k++, t += .38) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = N[k % N.length] * 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + 1.1); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1.15); }
     return ac.startRendering();
   }
-  async function codificar(cv, escenas, sigue, avance) {
+  async function codificar(cv, escenas, sigue, avance, conAudio) {
     await cargarMux();
     const FPS = 30, seg = escenas.reduce((t, e) => t + e.s, 0), base = { width: cv.width, height: cv.height, bitrate: 5000000, framerate: FPS, avc: { format: 'avc' } };
     let cfg = null;
     for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42001f']) { const c = Object.assign({ codec }, base); if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } }
     if (!cfg) throw new Error('h264');
     let audio = null;
-    if (window.AudioEncoder && window.AudioData) {
+    if (conAudio && window.AudioEncoder && window.AudioData) {
       for (const [codec, nombre] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) { const c = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 }; try { if ((await AudioEncoder.isConfigSupported(c)).supported) { audio = { c, nombre }; break; } } catch (e) {} }
     }
     const op = { target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: cv.width, height: cv.height }, fastStart: 'in-memory' };
@@ -1213,6 +1213,7 @@
     const ve = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: (e) => { falla = e; } }); ve.configure(cfg);
     let n = 0;
     for (const es of escenas) {
+      if (es.antes) await es.antes();
       const cuadros = Math.round(es.s * FPS);
       for (let i = 0; i < cuadros; i++, n++) {
         if (falla) throw falla; if (!sigue()) { ve.close(); return null; }
@@ -1314,11 +1315,74 @@ function dibujar(t){
 }
 preparar(); return (t)=>{ dibujar(t); return c; };
   }
-  /* Video del recorrido: se dibuja en un lienzo y se graba en el propio dispositivo. */
-  async function videoViaje(v, cual, conSonido) {
-    const W0 = 720, H0 = 1280;
+  /* ================= Video del recorrido =================
+     1) prepararVideo(): se elige mapa, acercamiento, lugares y fotos.
+     2) videoViaje(): mapa animado con pines con foto y líneas, dibujado en un lienzo en el propio dispositivo. */
+  const VID_ZOOM = [[15, 'Cerca'], [16, 'Más cerca'], [17, 'Muy cerca'], [18, 'Máximo']];
+  const VID_BASES = { dark: ['🌙 Oscuro', '#ffd54a', '#1a0a12'], osm: ['🗺️ Calles', '#c2185b', '#ffffff'], sat: ['🛰️ Satélite', '#00e5ff', '#00222a'] };
+  const vidFotos = (id) => photos().filter((p) => p.lugar_id === id).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+  const vidTesela = (base, z, x, y) => MAP_BASES[base][1].replace('{z}', z).replace('{x}', x).replace('{y}', y) + '?video';
+  /* Proyección Web Mercator en el rango 0..1 */
+  const vidXY = (l) => { const r = Math.max(-85, Math.min(85, l.lat)) * Math.PI / 180; return [(l.lng + 180) / 360, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2]; };
+
+  function prepararVideo(v, cual) {
+    const op = { base: VID_BASES[mapBase] ? mapBase : 'dark', zoom: 17, intro: true, sonido: true, lugares: new Set(v.map((l) => l.id)), fotos: new Set() };
+    v.forEach((l) => vidFotos(l.id).slice(-3).forEach((p) => op.fotos.add(p.archivo)));
+    const sueltas = photos().filter((p) => !v.some((l) => l.id === p.lugar_id));
+    const mini = (p) => '<button type="button" class="vp-f" data-f="' + esc(p.archivo) + '" aria-pressed="' + op.fotos.has(p.archivo) + '" aria-label="' + esc(p.nota || 'Foto ' + fmtDate(p.fecha)) + '"><img alt="" loading="lazy" decoding="async" src="' + esc(thumbSrc(p)) + '"></button>';
+    const grupo = (titulo, fs, id) => '<div class="vp-g"' + (id ? ' data-g="' + esc(id) + '"' : '') + '><div class="vp-h">' + (id ? '<label><input type="checkbox" data-l="' + esc(id) + '" checked> ' + titulo + '</label>' : '<b>' + titulo + '</b>') + (fs.length ? '<span><button type="button" data-t="1">Todas</button><button type="button" data-t="0">Ninguna</button></span>' : '') + '</div>' +
+      (fs.length ? '<div class="vp-grid">' + fs.map(mini).join('') + '</div>' : '<p class="hb-small">Sin fotos todavía. El lugar sale igual en el mapa.</p>') + '</div>';
+    const p0 = vidXY(v[0]), tz = 13, tx = Math.floor(p0[0] * 8192), ty = Math.floor(p0[1] * 8192);
+    modal('<h3>🎬 Preparar mi video</h3>' +
+      '<p class="vp-t">1. Elige el mapa</p><div class="vp-maps">' + Object.keys(VID_BASES).map((k) => '<button type="button" class="vp-m" data-m="' + k + '" aria-pressed="' + (k === op.base) + '"><span class="vp-img ' + k + '"><img alt="" referrerpolicy="origin" src="' + esc(vidTesela(k, tz, tx, ty)) + '"></span><b>' + VID_BASES[k][0] + '</b></button>').join('') + '</div>' +
+      '<p class="vp-t">2. Acercamiento</p><div class="vp-z">' + VID_ZOOM.map((z) => '<button type="button" class="vp-c" data-z="' + z[0] + '" aria-pressed="' + (z[0] === op.zoom) + '">' + z[1] + '</button>').join('') + '</div>' +
+      '<p class="vp-t">3. Lugares y fotos <small>(toca una foto para ponerla o quitarla)</small></p>' +
+      v.map((l) => grupo('📍 ' + esc(l.nombre) + ' <small>' + fmtDate(placeDates(l)[0]) + '</small>', vidFotos(l.id), l.id)).join('') +
+      (sueltas.length ? grupo('📸 Más recuerdos (fotos de otros momentos)', sueltas) : '') +
+      '<label class="vp-o"><input type="checkbox" id="vp-in" checked> Empezar con la intro del calendario</label><label class="vp-o"><input type="checkbox" id="vp-so" checked> Con música</label>' +
+      '<div class="vp-pie"><span class="hb-small" id="vp-n"></span><button class="hb-btn" id="vp-ok" type="button">🎬 Crear video</button><button class="hb-btn ghost" id="vp-x" type="button">Cancelar</button></div>', 'wide');
+    const box = $('hb-modal').querySelector('.mbox');
+    const elegidos = () => v.filter((l) => op.lugares.has(l.id));
+    const activas = () => { const vis = new Set(elegidos().map((l) => l.id)), ids = new Set(v.map((l) => l.id)); return photos().filter((p) => op.fotos.has(p.archivo) && (!ids.has(p.lugar_id) || vis.has(p.lugar_id))); };
+    const cuenta = () => {
+      const n = elegidos().length, f = activas().length, s = Math.round((op.intro ? 11 : 0) + 9 + n * 6 + f * 2.2);
+      $('vp-n').textContent = n + (n === 1 ? ' lugar · ' : ' lugares · ') + f + (f === 1 ? ' foto · ' : ' fotos · ') + 'dura cerca de ' + Math.floor(s / 60) + ':' + pad(s % 60);
+      $('vp-ok').disabled = !n;
+    };
+    const marca = (sel, b) => box.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    box.querySelectorAll('.vp-m').forEach((b) => { b.onclick = () => { op.base = b.dataset.m; marca('.vp-m', b); }; });
+    box.querySelectorAll('.vp-c').forEach((b) => { b.onclick = () => { op.zoom = Number(b.dataset.z); marca('.vp-c', b); }; });
+    const pon = (b, si) => { si ? op.fotos.add(b.dataset.f) : op.fotos.delete(b.dataset.f); b.setAttribute('aria-pressed', String(si)); };
+    box.querySelectorAll('.vp-f').forEach((b) => { b.onclick = () => { pon(b, !op.fotos.has(b.dataset.f)); cuenta(); }; });
+    box.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { b.closest('.vp-g').querySelectorAll('.vp-f').forEach((f) => pon(f, b.dataset.t === '1')); cuenta(); }; });
+    box.querySelectorAll('[data-l]').forEach((c) => { c.onchange = () => { c.checked ? op.lugares.add(c.dataset.l) : op.lugares.delete(c.dataset.l); c.closest('.vp-g').classList.toggle('off', !c.checked); cuenta(); }; });
+    $('vp-in').onchange = (e) => { op.intro = e.target.checked; cuenta(); };
+    $('vp-so').onchange = (e) => { op.sonido = e.target.checked; };
+    $('vp-x').onclick = closeModal;
+    $('vp-ok').onclick = () => videoViaje(elegidos(), cual, Object.assign({}, op, { elegidas: activas() }));
+    cuenta(); hydrate();
+  }
+
+  /* Aplica a cada tesela los mismos colores que se ven en el mapa de la web. */
+  function vidTinte(im, base) {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 256, 256);
+    try {
+      const id = x.getImageData(0, 0, 256, 256), d = id.data, oscuro = base === 'dark', br = oscuro ? 1.2 : 1, co = oscuro ? 1.2 : 1.12, sa = oscuro ? 1.5 : (base === 'osm' ? 1.3 : 1.15);
+      for (let i = 0; i < d.length; i += 4) {
+        let r = d[i], g = d[i + 1], b = d[i + 2];
+        if (oscuro) { const R = 255 - r, G = 255 - g, B = 255 - b; r = -.574 * R + 1.43 * G + .144 * B; g = .426 * R + .43 * G + .144 * B; b = .426 * R + 1.43 * G - .856 * B; }
+        r = (r * br - 128) * co + 128; g = (g * br - 128) * co + 128; b = (b * br - 128) * co + 128;
+        const l = .213 * r + .715 * g + .072 * b; d[i] = l + (r - l) * sa; d[i + 1] = l + (g - l) * sa; d[i + 2] = l + (b - l) * sa;
+      }
+      x.putImageData(id, 0, 0);
+    } catch (e) {}
+    return c;
+  }
+
+  async function videoViaje(v, cual, op) {
+    const W0 = 720, H0 = 1280, CY = 600;   // CY: altura de pantalla donde queda el punto enfocado
     const tipo = window.MediaRecorder && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-    const rapido = conSonido && window.VideoEncoder && window.VideoFrame;
+    const rapido = window.VideoEncoder && window.VideoFrame;
     if (!rapido && (!tipo || !HTMLCanvasElement.prototype.captureStream)) { toast('Este navegador no permite crear videos. Prueba con Chrome.'); return; }
     modal('<h3>🎬 Tu video</h3><p class="hb-small" id="vj-e">Preparando fotos y mapas… no salgas de esta pantalla.</p><canvas id="vj-c" width="720" height="1280" style="display:block;margin:0 auto;height:45vh;max-width:100%;border-radius:12px;background:#17080f"></canvas><div id="vj-r"></div><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
     let cancelado = false; const cv = $('vj-c'), g = cv.getContext('2d');
@@ -1326,53 +1390,177 @@ preparar(); return (t)=>{ dibujar(t); return c; };
     const sigue = () => !cancelado && cv.isConnected && cv.getClientRects().length > 0;
     const img = (src, cors) => new Promise((res) => { if (!src) return res(null); const im = new Image(); if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'origin'; } const t = setTimeout(() => res(null), 12000); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = src; });
     const drive = async (id) => { let d = await idb.get(id); if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); d = j && j.ok ? j.data : null; if (d && d.length < 450000) idb.set(id, d); } return d; };
-    const foto = async (p) => { if (!/^drive_/.test(p.archivo)) return img(FOTOS_DIR + encodeURIComponent(p.archivo)); let d = await drive(p.archivo.slice(6)); if (!d && p.miniatura) d = await drive(p.miniatura); return img(d); };
-    const mapa = async (l) => {
-      const c = document.createElement('canvas'); c.width = W0; c.height = H0; const x = c.getContext('2d'), z = 15, n = Math.pow(2, z), r = l.lat * Math.PI / 180;
-      const px = (l.lng + 180) / 360 * n * 256, py = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * 256, x0 = px - W0 / 2, y0 = py - H0 / 2, ts = [];
-      for (let tx = Math.floor(x0 / 256); tx * 256 < x0 + W0; tx++) for (let ty = Math.floor(y0 / 256); ty * 256 < y0 + H0; ty++) ts.push(img('https://tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png?video', true).then((im) => { if (im) x.drawImage(im, tx * 256 - x0, ty * 256 - y0); }));
-      await Promise.all(ts); return c;
-    };
-    const texto = (t, y, tam, color) => { g.textAlign = 'center'; g.fillStyle = color || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 80) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 60)); };
-    const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
-    const escenas = [{ s: 2.5, d: () => { fondo(); texto('Nuestro viaje', 580, 72, '#f6d78b'); texto('💖', 700, 80); } }];
-    await Promise.all(['700 72px Cinzel', '150px "Great Vibes"', '600 40px Montserrat'].map((f) => document.fonts.load(f))).catch(() => {});
-    const intro = introVideo(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador' }).format(new Date()), 'Te amo, mi reina ♥');
-    escenas.unshift({ s: 11, d: (a) => g.drawImage(intro(a * 11), 0, 0, W0, H0) });
-    const titulo = (t) => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 40, W0, 90); texto(t, 100, 36, '#f6d78b'); };
-    let previo = null;
-    for (let k = 0; k < v.length; k++) {
+    /* Las fotos se reducen antes de usarlas para que el teléfono no se quede sin memoria. */
+    const achica = (im, max) => { if (!im) return null; const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; };
+    const foto = async (p) => { if (!/^drive_/.test(p.archivo)) return achica(await img(FOTOS_DIR + encodeURIComponent(p.archivo)), 1100); let d = await drive(p.archivo.slice(6)); if (!d && p.miniatura) d = await drive(p.miniatura); return achica(await img(d), 1100); };
+
+    /* ---- Fotos elegidas ---- */
+    const fotosDe = new Map(), pinImg = new Map(); let sueltas = [], cargadas = 0;
+    for (const p of op.elegidas) {
       if (!sigue()) return;
-      $('vj-e').textContent = 'Preparando lugar ' + (k + 1) + ' de ' + v.length + '…';
-      const l = v[k], f = placeDates(l)[0], m = await mapa(l), antes = previo; previo = m;
-      const fs = (await Promise.all(photos().filter((p) => p.lugar_id === l.id).slice(0, 3).map(foto))).filter(Boolean);
-      const rotulo = () => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 1010, W0, 270); texto(l.nombre, 1080, 44); texto(fmtDate(f), 1210, 30, '#f6d78b'); };
-      escenas.push({ dir: -1, s: 2.5, d: (a) => { const e = 1 + a * .25, t = 1, corre = (1 - t * t * (3 - 2 * t)) * W0; if (corre > 0) g.drawImage(antes, corre - W0, 0); g.drawImage(m, (W0 - W0 * e) / 2 + corre, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫'); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, H0 - 10); } });
-      fs.forEach((im, i) => escenas.push({ dir: i ? 0 : 1, s: 2.2, d: (a) => { fondo(); const e = Math.min(680 / im.width, 920 / im.height) * (1 + a * .05), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 520 - h / 2, w, h); g.globalAlpha = 1; rotulo(); titulo('Nuestros recuerdos 📸'); } }));
+      $('vj-e').textContent = 'Preparando foto ' + (++cargadas) + ' de ' + op.elegidas.length + '…';
+      const im = await foto(p); if (!im) continue;
+      if (v.some((l) => l.id === p.lugar_id)) { if (!fotosDe.has(p.lugar_id)) fotosDe.set(p.lugar_id, []); fotosDe.get(p.lugar_id).push(im); } else sueltas.push(im);
     }
-    escenas.push({ s: 3.5, d: () => { fondo(); texto('Esos son nuestros viajes ' + cual, 560, 56, '#f6d78b'); texto('💖', 820, 90); } });
+    for (const l of v) {
+      let im = (fotosDe.get(l.id) || [])[0];
+      if (!im) { const p = lugFoto(l); if (p) { if (p.miniatura) im = achica(await img(await drive(p.miniatura)), 300); else im = await foto(p); } }
+      if (im) pinImg.set(l.id, im);
+    }
+
+    /* ---- Cámara: x, y en 0..1 y z = nivel de acercamiento ---- */
+    const P = v.map(vidXY), lim = (a) => Math.max(0, Math.min(1, a)), suave = (a) => { a = lim(a); return a * a * (3 - 2 * a); }, mezcla = (a, b, t) => a + (b - a) * t;
+    const encuadre = (pts, max) => {
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const z = Math.min(max, Math.log2((W0 - 260) / (256 * Math.max(x1 - x0, 1e-9))), Math.log2((H0 - 560) / (256 * Math.max(y1 - y0, 1e-9))));
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.max(3, z) };
+    };
+    const general = encuadre(P, v.length > 1 ? 15 : 12);
+    const cerca = (k, extra) => ({ x: P[k][0], y: P[k][1], z: op.zoom + (extra || 0) });
+    /* Vuelo: se aleja, se desplaza y vuelve a acercarse. */
+    const vuelo = (a, b, t) => {
+      const lejos = Math.min(a.z, b.z, encuadre([[a.x, a.y], [b.x, b.y]], 18).z), m = suave((t - .2) / .6);
+      const z = t < .35 ? mezcla(a.z, lejos, suave(t / .35)) : t > .65 ? mezcla(lejos, b.z, suave((t - .65) / .35)) : lejos;
+      return { x: mezcla(a.x, b.x, m), y: mezcla(a.y, b.y, m), z, m, vuela: t > .06 && t < .94 };
+    };
+
+    /* ---- Mapa ---- */
+    const teselas = new Map(), zMax = op.base === 'sat' ? 18 : 19;
+    const visibles = (cam, fn) => {
+      const z = Math.max(0, Math.min(zMax, cam.vuela ? 2 * Math.round(cam.z / 2) : Math.round(cam.z))), n = Math.pow(2, z), lado = 256 * Math.pow(2, cam.z - z);
+      const ox = W0 / 2 - cam.x * n * lado, oy = CY - cam.y * n * lado;
+      for (let tx = Math.floor(-ox / lado); tx * lado + ox < W0; tx++) for (let ty = Math.max(0, Math.floor(-oy / lado)); ty < n && ty * lado + oy < H0; ty++) fn(z, ((tx % n) + n) % n, ty, tx * lado + ox, ty * lado + oy, lado);
+    };
+    const mapa = (cam) => {
+      g.fillStyle = op.base === 'osm' ? '#dfdad3' : '#17101a'; g.fillRect(0, 0, W0, H0);
+      visibles(cam, (z, x, y, dx, dy, lado) => {
+        for (let s = 0; s <= z && s < 8; s++) {   // si falta una tesela, se usa la de un nivel más lejano
+          const t = teselas.get((z - s) + '/' + (x >> s) + '/' + (y >> s)); if (!t) continue;
+          const parte = 256 / (1 << s); g.drawImage(t, (x % (1 << s)) * parte, (y % (1 << s)) * parte, parte, parte, dx, dy, lado + 1, lado + 1); return;
+        }
+      });
+      g.textAlign = 'right'; g.font = '18px system-ui, sans-serif'; g.fillStyle = op.base === 'osm' ? '#333' : '#fff'; g.fillText(MAP_BASES[op.base][2], W0 - 10, H0 - 8);
+    };
+    const pantalla = (cam, p) => { const s = 256 * Math.pow(2, cam.z); return [W0 / 2 + (p[0] - cam.x) * s, CY + (p[1] - cam.y) * s]; };
+    const color = VID_BASES[op.base][1], borde = VID_BASES[op.base][2];
+    /* Líneas entre lugares. hasta = cuántos tramos van dibujados (admite decimales). */
+    const lineas = (cam, hasta, punta) => {
+      if (hasta <= 0 || P.length < 2) return;
+      const S = P.map((p) => pantalla(cam, p)), pts = [S[0]];
+      for (let i = 1; i < S.length && i - 1 < hasta; i++) { const t = Math.min(1, hasta - (i - 1)); pts.push([mezcla(S[i - 1][0], S[i][0], t), mezcla(S[i - 1][1], S[i][1], t)]); }
+      const traza = () => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
+      g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+      g.strokeStyle = borde; g.lineWidth = 16; traza();
+      g.strokeStyle = color; g.lineWidth = 9; g.setLineDash([22, 16]); traza(); g.restore();
+      if (punta) { const f = pts[pts.length - 1]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '56px system-ui, sans-serif'; g.fillStyle = '#ff4d7d'; g.fillText('💖', f[0], f[1]); g.textBaseline = 'alphabetic'; }
+    };
+    const caja = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    const cubre = (im, x, y, w, h) => { const k = Math.max(w / im.width, h / im.height), sw = w / k, sh = h / k; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x, y, w, h); };
+    /* Pines con foto, como en el mapa de la web, con el nombre debajo si no se enciman. */
+    const pines = (cam, escala, foco) => {
+      const ocupado = [], orden = v.map((l, i) => i).sort((a, b) => (a === foco) - (b === foco) || P[a][1] - P[b][1]);
+      const puestos = orden.map((i) => { const xy = pantalla(cam, P[i]), e = i === foco ? 1.45 : escala; return { i, x: xy[0], y: xy[1], e }; }).filter((p) => p.x > -150 && p.x < W0 + 150 && p.y > -50 && p.y < H0 + 200);
+      puestos.forEach((p) => {
+        const t = 104 * p.e, x = p.x - t / 2, y = p.y - t - 20 * p.e, im = pinImg.get(v[p.i].id);
+        g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 14; g.shadowOffsetY = 6; g.fillStyle = color;
+        g.beginPath(); g.moveTo(p.x - 18 * p.e, y + t - 2); g.lineTo(p.x, p.y); g.lineTo(p.x + 18 * p.e, y + t - 2); g.fill(); caja(x, y, t, t, 20 * p.e); g.fill(); g.restore();
+        g.save(); caja(x + 7 * p.e, y + 7 * p.e, t - 14 * p.e, t - 14 * p.e, 14 * p.e); g.clip(); g.fillStyle = '#2a1220'; g.fillRect(x, y, t, t);
+        if (im) cubre(im, x, y, t, t); else { g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = (t * .5) + 'px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText('📍', p.x, y + t / 2); g.textBaseline = 'alphabetic'; }
+        g.restore();
+      });
+      puestos.slice().reverse().forEach((p) => {
+        g.font = '700 ' + (p.i === foco ? 30 : 24) + 'px system-ui, sans-serif'; const nombre = v[p.i].nombre, w = Math.min(420, g.measureText(nombre).width + 28), h = p.i === foco ? 46 : 38, dentro = p.x > 0 && p.x < W0, x = dentro ? Math.max(8, Math.min(W0 - w - 8, p.x - w / 2)) : p.x - w / 2, y = p.y + 10;
+        if (ocupado.some((o) => x < o[0] + o[2] && x + w > o[0] && y < o[1] + o[3] && y + h > o[1])) return; ocupado.push([x, y, w, h]);
+        g.fillStyle = 'rgba(20,8,16,.9)'; caja(x, y, w, h, h / 2); g.fill(); g.strokeStyle = color; g.lineWidth = 2; g.stroke();
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(nombre, x + w / 2, y + h / 2 + 1, w - 20); g.textBaseline = 'alphabetic';
+      });
+    };
+
+    const texto = (t, y, tam, col) => { g.textAlign = 'center'; g.fillStyle = col || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 100) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 80)); return L.length; };
+    const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
+    const titulo = (t) => { g.fillStyle = 'rgba(20,6,12,.82)'; caja(30, 40, W0 - 60, 88, 26); g.fill(); texto(t, 97, 36, '#f6d78b'); };
+    const rotulo = (k) => { g.font = '700 42px system-ui, sans-serif'; g.fillStyle = 'rgba(20,6,12,.85)'; caja(30, 1060, W0 - 60, 180, 28); g.fill(); const n = v[k].nombre; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(n, W0 / 2, 1135, W0 - 100); texto(fmtDate(placeDates(v[k])[0]), 1196, 30, '#f6d78b'); };
+
+    /* ---- Escenas ---- */
+    const escenas = [];
+    const deMapa = (s, camara, encima, dir) => escenas.push({ s, camara, dir, d: (a) => { const c = camara(a); mapa(c); encima(c, a); } });
+    if (op.intro) {
+      await Promise.all(['700 72px Cinzel', '150px "Great Vibes"', '600 40px Montserrat'].map((f) => document.fonts.load(f))).catch(() => {});
+      const intro = introVideo(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador' }).format(new Date()), 'Te amo, mi reina ♥');
+      escenas.push({ s: 11, d: (a) => g.drawImage(intro(a * 11), 0, 0, W0, H0) });
+    }
+    deMapa(4, (a) => Object.assign({}, general, { z: general.z + a * .15 }), (c, a) => {
+      lineas(c, suave((a - .15) / .7) * (v.length - 1), a < .85); pines(c, .8, -1); titulo('Nuestro viaje 💖');
+    });
+    v.forEach((l, k) => {
+      const desde = k ? cerca(k - 1, .25) : Object.assign({}, general, { z: general.z + .15 });
+      deMapa(3.4, (a) => vuelo(desde, cerca(k), a), (c, a) => {
+        lineas(c, k ? k - 1 + c.m : 0, k > 0 && a < .9); pines(c, .8, a > .75 ? k : -1); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫');
+      }, k && fotosDe.has(v[k - 1].id) ? -1 : 0);
+      deMapa(2.6, (a) => cerca(k, suave(a) * .25), (c) => { lineas(c, k, false); pines(c, .8, k); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫'); rotulo(k); });
+      (fotosDe.get(l.id) || []).forEach((im, i) => {
+        const camF = cerca(k, .25);
+        escenas.push({ s: 2.2, camara: () => camF, dir: i ? 0 : 1, d: (a) => {
+          mapa(camF); lineas(camF, k, false); g.fillStyle = 'rgba(18,6,13,.72)'; g.fillRect(0, 0, W0, H0);
+          const e = Math.min(620 / im.width, 820 / im.height) * (1 + a * .04), w = im.width * e, h = im.height * e;
+          g.globalAlpha = Math.min(1, a * 5); g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 30; g.fillStyle = '#fff'; g.fillRect((W0 - w) / 2 - 14, CY - h / 2 - 14, w + 28, h + 28); g.restore();
+          g.drawImage(im, (W0 - w) / 2, CY - h / 2, w, h); g.globalAlpha = 1; titulo('Nuestros recuerdos 📸'); rotulo(k);
+        } });
+      });
+    });
+    sueltas.forEach((im) => escenas.push({ s: 2.2, d: (a) => { fondo(); const e = Math.min(660 / im.width, 960 / im.height) * (1 + a * .04), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 660 - h / 2, w, h); g.globalAlpha = 1; titulo('Más recuerdos 📸'); } }));
+    const ult = cerca(v.length - 1, .25);
+    deMapa(5, (a) => vuelo(ult, general, lim(a / .5)), (c, a) => {
+      lineas(c, v.length - 1, false); pines(c, .8, -1);
+      g.globalAlpha = suave((a - .45) / .2); g.fillStyle = 'rgba(20,6,12,.85)'; caja(30, 1040, W0 - 60, 200, 28); g.fill();
+      texto('Esos son nuestros viajes ' + cual + ' 💖', 1115, 40, '#f6d78b'); g.globalAlpha = 1;
+    });
+
+    /* ---- El mapa se descarga escena por escena (solo lo que se va a ver) y se libera lo viejo para no llenar la memoria ---- */
+    const cargar = async (es) => {
+      if (!es.camara) return;
+      const usa = new Map(), pasos = Math.ceil(es.s * 30);
+      for (let i = 0; i <= pasos; i++) visibles(es.camara(i / pasos), (z, x, y) => usa.set(z + '/' + x + '/' + y, [z, x, y]));
+      const cola = [];
+      usa.forEach((t, clave) => { const ya = teselas.get(clave); if (ya) { teselas.delete(clave); teselas.set(clave, ya); } else cola.push([clave, t]); });
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        while (cola.length && sigue()) {
+          const [clave, t] = cola.shift(), im = await img(vidTesela(op.base, t[0], t[1], t[2]), true);
+          if (im) teselas.set(clave, vidTinte(im, op.base));
+        }
+      }));
+      for (const clave of teselas.keys()) { if (teselas.size <= 500) break; if (!usa.has(clave)) teselas.delete(clave); }
+    };
+    escenas.forEach((es) => { if (es.camara) es.antes = () => cargar(es); });
+    const primera = escenas.find((es) => es.camara);
+    $('vj-e').textContent = 'Descargando el mapa…';
+    await primera.antes();
+    if (!sigue()) return;
+    if (!teselas.size) { $('vj-e').textContent = 'No se pudo descargar el mapa. Revisa tu internet e inténtalo otra vez.'; return; }
+
     /* La cámara baja a las fotos (dir 1) y sube otra vez al mapa (dir -1). */
     const capa = () => { const c = document.createElement('canvas'); c.width = W0; c.height = H0; return c; }, A = capa(), B = capa();
-    escenas.forEach((es, i) => { if (!es.dir) return; const ant = escenas[i - 1]; escenas[i] = { s: es.s, d: (a) => {
+    const originales = escenas.slice();
+    originales.forEach((es, i) => { if (!es.dir) return; const ant = originales[i - 1]; escenas[i] = { s: es.s, antes: es.antes, d: (a) => {
       const t = Math.min(1, a * es.s / .8); if (t >= 1) return es.d(a);
-      const q = t * t * (3 - 2 * t); ant.d(1); A.getContext('2d').drawImage(cv, 0, 0); es.d(a); B.getContext('2d').drawImage(cv, 0, 0);
+      const q = t * t * (3 - 2 * t), ax = A.getContext('2d'), bx = B.getContext('2d'); ant.d(1); ax.drawImage(cv, 0, 0); es.d(a); bx.drawImage(cv, 0, 0);
       g.drawImage(A, 0, -es.dir * q * H0); g.drawImage(B, 0, es.dir * (1 - q) * H0);
     } }; });
-    if (!sigue()) return;
     $('vj-e').textContent = 'Grabando el video… no salgas de esta pantalla.';
     escenas[0].d(0);
     if (rapido) {
       try {
-        const r = await codificar(cv, escenas, sigue, (p) => { $('vj-e').textContent = 'Creando el video… ' + p + ' %'; });
+        const r = await codificar(cv, escenas, sigue, (p) => { $('vj-e').textContent = 'Creando el video… ' + p + ' %'; }, op.sonido);
         if (!r || !sigue()) return;
-        entregar(r.blob, 'mp4', r.audio ? '¡Listo! Video con sonido.' : '¡Listo! Este teléfono no permite agregar sonido; el video va sin audio.'); return;
-      } catch (e) { console.warn(e); if (!tipo) { $('vj-e').textContent = 'Este teléfono no pudo crear el video.'; return; } }
+        entregar(r.blob, 'mp4', !op.sonido ? '¡Listo! Video sin música.' : r.audio ? '¡Listo! Video con sonido.' : '¡Listo! Este teléfono no permite agregar sonido; el video va sin audio.'); return;
+      } catch (e) { console.warn(e); if (!tipo || !HTMLCanvasElement.prototype.captureStream) { $('vj-e').textContent = 'Este teléfono no pudo crear el video.'; return; } }
     }
-    const flujo = cv.captureStream(30), m = conSonido ? musica() : null; if (m && m.pista) flujo.addTrack(m.pista);
-    const trozos = [], rec = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 4000000 });
+    const flujo = cv.captureStream(30), m = op.sonido ? musica() : null; if (m && m.pista) flujo.addTrack(m.pista);
+    const trozos = [], rec = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 5000000 });
     rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
     const fin = new Promise((res) => { rec.onstop = res; }); rec.start();
     for (const es of escenas) {
+      if (es.antes) { if (rec.state === 'recording') rec.pause(); await es.antes(); if (rec.state === 'paused') rec.resume(); }
       const t0 = performance.now(); let a = 0;
       while (a < 1 && sigue()) { a = Math.min(1, (performance.now() - t0) / (es.s * 1000)); es.d(a); await new Promise((r) => setTimeout(r, 33)); }
     }
@@ -1392,7 +1580,7 @@ preparar(); return (t)=>{ dibujar(t); return c; };
     const vc = $('hb-vc'); if (vc) vc.onclick = () => {
       const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear));
       if (!v.length) { toast('Hace falta al menos 1 lugar visitado con fecha'); return; }
-      videoViaje(v, mapYear ? 'de ' + mapYear : 'de este año', true);
+      prepararVideo(v, mapYear ? 'de ' + mapYear : 'de este año');
     };
     const sb = $('hb-sat'); if (sb) sb.onclick = () => mapBaseSet(MAP_ORD[(MAP_ORD.indexOf(mapBase) + 1) % MAP_ORD.length]);
     const yr = $('hb-yr'); if (yr) yr.onchange = () => { mapYear = yr.value; mapPinta(true); };

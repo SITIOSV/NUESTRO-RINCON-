@@ -3115,3 +3115,33 @@ html[data-da="pulse"]:not(.no-anim) body::before { background: radial-gradient(e
 #hb-map .lp-c { width: 58px; height: 58px; border-radius: 14px; font-size: 1.3rem; background: var(--pin); color: var(--pin-borde); border: 4px solid var(--pin-borde); }
 #vj-rot { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem); z-index: 60; pointer-events: none; text-align: center; padding: .8rem 1rem; background: rgba(15,4,10,.82); color: #fff; }
 #vj-rot b { display: block; font-size: 1.5rem; color: #f6d78b; }
+
+
+/* Video del viaje: opciones antes de crearlo */
+#hb-modal .vp-t { margin: .4rem 0 0; font-weight: 700; color: var(--accent-soft); }
+#hb-modal .vp-t small, #hb-modal .vp-h small { font-weight: 400; opacity: .7; }
+#hb-modal .vp-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; flex: 0 0 auto; }
+#hb-modal .vp-m, #hb-modal .vp-c, #hb-modal .vp-f, #hb-modal .vp-h button { font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 2px solid var(--line-soft); border-radius: 12px; }
+#hb-modal .vp-m { padding: 4px; display: flex; flex-direction: column; gap: 4px; font-size: .8rem; }
+#hb-modal .vp-img { display: block; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: #2a1220; }
+#hb-modal .vp-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#hb-modal .vp-img.dark img { filter: invert(1) hue-rotate(180deg) brightness(1.2) contrast(1.2) saturate(1.5); }
+#hb-modal .vp-z { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; flex: 0 0 auto; }
+#hb-modal .vp-c { min-height: 44px; padding: .3rem; font-size: .78rem; }
+#hb-modal .vp-m[aria-pressed="true"], #hb-modal .vp-c[aria-pressed="true"] { border-color: var(--accent); background: rgba(var(--accent-rgb), .18); }
+#hb-modal .vp-g { flex: 0 0 auto; border-top: 1px solid var(--line-soft); padding-top: .5rem; }
+#hb-modal .vp-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .4rem; }
+#hb-modal .vp-h button { font-size: .72rem; padding: .35rem .6rem; margin-left: .3rem; }
+#hb-modal .vp-h label { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 0; }
+#hb-modal .vp-o { display: flex; flex-direction: row; align-items: center; gap: .5rem; }
+#hb-modal .vp-g input, #hb-modal .vp-o input { width: 18px; height: 18px; vertical-align: middle; accent-color: var(--accent); }
+#hb-modal .vp-g.off .vp-grid, #hb-modal .vp-g.off .vp-h span { opacity: .3; pointer-events: none; }
+#hb-modal .vp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: .4rem; }
+#hb-modal .vp-f { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; }
+#hb-modal .vp-f img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .4; }
+#hb-modal .vp-f[aria-pressed="true"] { border-color: var(--accent); }
+#hb-modal .vp-f[aria-pressed="true"] img { opacity: 1; }
+#hb-modal .vp-f[aria-pressed="true"]::after { content: '✓'; position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #1a0a12; font-weight: 700; line-height: 22px; }
+#hb-modal .vp-pie { position: sticky; bottom: -1.2rem; display: flex; flex-wrap: wrap; gap: 0 .5rem; margin: 0 -1.2rem -1.2rem; padding: .6rem 1.2rem 1rem; background: #170811; border-top: 1px solid var(--line); flex: 0 0 auto; }
+#hb-modal .vp-pie > span { flex: 0 0 100%; }
+#hb-modal .vp-pie .hb-btn { width: auto; margin-top: .4rem; flex: 1 1 0; }
