@@ -185,30 +185,34 @@
     return { stop: T.clear };
   }
 
-  /* Hasta 3 fotos al azar: las de Drive ya guardadas en este dispositivo y las de la carpeta fotos/. */
-  function fotosReales() {
-    const mezcla = (a) => a.sort(() => Math.random() - .5);
-    const carpeta = fetch('fotos/lista.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((j) => (Array.isArray(j) ? j : j.fotos || []).map((n) => 'fotos/' + encodeURIComponent(n))).catch(() => []);
-    const drive = new Promise((res) => {
-      try {
-        const r = indexedDB.open('hub_fotos', 1);
-        r.onupgradeneeded = () => r.result.createObjectStore('f');
-        r.onerror = () => res([]);
-        r.onsuccess = () => {
-          const st = r.result.transaction('f', 'readonly').objectStore('f'), k = st.getAllKeys();
-          k.onerror = () => res([]);
-          k.onsuccess = () => {
-            const ids = mezcla(k.result).slice(0, 3), out = [];
-            if (!ids.length) return res(out);
-            const t = r.result.transaction('f', 'readonly');
-            ids.forEach((id) => { const q = t.objectStore('f').get(id); q.onsuccess = () => { if (q.result && q.result.d) out.push(q.result.d); }; });
-            t.oncomplete = () => res(out); t.onerror = () => res(out);
-          };
-        };
-      } catch (e) { res([]); }
-    });
-    return Promise.all([carpeta, drive]).then(([a, b]) => mezcla(a.concat(b)).slice(0, 3));
+  /* Hasta 3 fotos al azar de Drive (y de la carpeta fotos/). Se empiezan a traer al abrir la página,
+     así ya están listas cuando llega la polaroid. */
+  const API = 'https://script.google.com/macros/s/AKfycbzim9NIUvePX36k1ejl9iBMWE8pl_A9PJi4XyF6OlsGNWv8XNpnMDrqFRkb0utQ9dxhPg/exec';
+  const FOTOS = [], oyentes = [];
+  const agregar = (url) => { if (url && FOTOS.length < 3 && FOTOS.indexOf(url) < 0) { FOTOS.push(url); oyentes.forEach((f) => f(url, FOTOS.length - 1)); } };
+  const mezcla = (a) => a.sort(() => Math.random() - .5);
+  const pedir = (q) => fetch(API + '?' + new URLSearchParams(Object.assign({ _: Date.now() }, q)), { redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer' }).then((r) => r.json());
+  const abrirDb = () => new Promise((res) => {
+    try { const r = indexedDB.open('hub_fotos', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); }
+  });
+  const leer = (db, id) => new Promise((res) => { try { const q = db.transaction('f', 'readonly').objectStore('f').get(id); q.onsuccess = () => res(q.result && q.result.d); q.onerror = () => res(null); } catch (e) { res(null); } });
+  async function deDrive() {
+    let lista = [];
+    try { lista = (JSON.parse(localStorage.getItem('hub_v1') || '{}').fotos) || []; } catch (e) {}
+    if (!lista.length) { const j = await pedir({ action: 'hub' }); lista = (j && j.fotos) || []; }
+    const ids = mezcla(lista.filter((f) => /^drive_/.test(f.archivo)).map((f) => f.miniatura || f.archivo.slice(6))).slice(0, 3);
+    const db = await abrirDb();
+    await Promise.all(ids.map(async (id) => {
+      let d = db && await leer(db, id);
+      if (!d) {
+        const j = await pedir({ action: 'foto_drive', id }); d = j && j.ok && j.data;
+        if (d && db && d.length < 450000) { try { db.transaction('f', 'readwrite').objectStore('f').put({ d, t: Date.now() }, id); } catch (e) {} }
+      }
+      agregar(d);
+    }));
   }
+  deDrive().catch(() => {});
+  fetch('fotos/lista.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((j) => mezcla((Array.isArray(j) ? j : j.fotos || []).slice()).slice(0, 3).forEach((n) => agregar('fotos/' + encodeURIComponent(n)))).catch(() => {});
 
   /* ---------- 8) POLAROID ---------- */
   function polaroid(host, c) {
@@ -218,24 +222,30 @@
       '<div class="ia-bill"><small>Un momento más para guardar</small></div>';
     const pc = host.querySelector('.ia-pc'), bill = host.querySelector('.ia-bill'), fw = host.querySelector('.ia-flashw');
     const marco = host.querySelector('.ia-pimg');
-    let vivo = true;
-    fotosReales().then((lista) => {
-      if (!vivo) return;
-      lista.forEach((url, i) => {
-        const im = new Image(); im.alt = '';
-        im.onload = () => { marco.classList.add('con'); if (!marco.querySelector('img.on')) im.classList.add('on'); };
-        im.onerror = () => im.remove();
-        marco.appendChild(im); im.src = url;
-        if (i) T.at(1800 + i * 1300, () => { if (im.naturalWidth) { marco.querySelectorAll('img').forEach((x) => x.classList.remove('on')); im.classList.add('on'); } });
-      });
-    });
-    const parar = () => { vivo = false; T.clear(); };
-    if (c.RM) { pc.classList.add('in', 'dev'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: parar }; }
+    let vivo = true, vista = 0, acabado = false;
+    const terminar = () => { if (vivo && !acabado) { acabado = true; c.fin(); } };
+    const poner = (url, n) => {
+      const im = new Image(); im.alt = '';
+      im.onload = () => {
+        if (!vivo) return;
+        marco.classList.add('con');
+        const ver = () => { marco.querySelectorAll('img').forEach((x) => x.classList.remove('on')); im.classList.add('on'); };
+        if (!vista) { vista = Date.now(); ver(); } else T.at(n * 1300, ver);
+      };
+      im.onerror = () => im.remove();
+      marco.appendChild(im); im.src = url;
+    };
+    FOTOS.forEach(poner); oyentes.push(poner);
+    /* Termina a los 6 s si ya hay foto; si Drive tarda, la espera (máximo 12 s). */
+    const revisar = () => { if (vista && Date.now() - vista > 2500) terminar(); else T.at(300, revisar); };
+    const parar = () => { vivo = false; const k = oyentes.indexOf(poner); if (k >= 0) oyentes.splice(k, 1); T.clear(); };
+    if (c.RM) { pc.classList.add('in', 'dev'); bill.classList.add('show'); T.at(3000, terminar); return { stop: parar }; }
     T.at(500, () => { fw.classList.add('go'); c.tono(1400, .04, 'square', .02); c.tono(700, .06, 'square', .02); });
     T.at(700, () => { pc.classList.add('in'); c.tono(300, .35, 'sawtooth', .015); });
     T.at(1500, () => { pc.classList.add('dev'); });
     T.at(3400, () => { bill.classList.add('show'); c.chime(); });
-    T.at(6000, c.fin);
+    T.at(6000, revisar);
+    T.at(12000, terminar);
     return { stop: parar };
   }
 
