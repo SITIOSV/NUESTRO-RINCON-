@@ -1,3 +1,14 @@
+/* v18 · UNA sola fuente para "qué día es hoy" (hora de El Salvador). La usan la web, el regalo y las intros; respeta la simulación del panel admin. */
+(function () {
+  'use strict';
+  if (window.HBFecha) return;
+  var TZ = -6 * 3600 * 1000;
+  function sim() { try { var j = JSON.parse(localStorage.getItem('hub_sim') || 'null'); if (j && /^\d{4}-\d{2}-\d{2}$/.test(j.f || '') && Date.now() - (j.t || 0) < 6 * 3600 * 1000) return j; } catch (e) {} return null; }
+  function nowSV() { var s = sim(); if (s) { var p = s.f.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2], s.h == null ? 12 : Number(s.h), 0)); } return new Date(Date.now() + TZ); }
+  function todayUTC() { var d = nowSV(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
+  function ymd() { var d = new Date(todayUTC()); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
+  window.HBFecha = { sim: sim, nowSV: nowSV, todayUTC: todayUTC, ymd: ymd };
+})();
 /* Modal de carga compartido: bloquea los clics mientras el servidor responde y dice qué está pasando. */
 (function () {
   'use strict';

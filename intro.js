@@ -14,7 +14,7 @@
   const S = { introActive: false };
   const EXP = () => window.__EXP || null;
   function fallbackToday() {
-    try { const sm = JSON.parse(localStorage.getItem('hub_sim') || 'null'); if (sm && /^\d{4}-\d{2}-\d{2}$/.test(sm.f || '') && Date.now() - (sm.t || 0) < 6 * 3600 * 1000) { const q = sm.f.split('-').map(Number); return Date.UTC(q[0], q[1] - 1, q[2]); } } catch (e) {}
+    if (window.HBFecha) return window.HBFecha.todayUTC();
     try {
       const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
       return Date.UTC(p[0], p[1] - 1, p[2]);

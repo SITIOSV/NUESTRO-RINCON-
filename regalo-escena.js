@@ -1200,6 +1200,7 @@
       const q = /^(\d{4})-(\d{2})-(\d{2})$/.exec(new URLSearchParams(location.search).get('dia') || '');
       if (q) return Date.UTC(+q[1], +q[2] - 1, +q[3]);
     } catch (e) {}
+    if (window.HBFecha) return window.HBFecha.todayUTC();
     try {
       const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador', year: 'numeric', month: '2-digit', day: '2-digit' })
         .format(new Date()).split('-').map(Number);

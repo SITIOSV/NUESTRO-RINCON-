@@ -55,14 +55,40 @@
   const driveCache = {}, driveBusy = {};
   const thumbSrc = (p) => (p.miniatura ? src('drive_' + p.miniatura) : src(p.archivo));
   const src = (a) => (/^drive_/.test(a) ? (driveCache[a.slice(6)] || PIX + '#' + a) : FOTOS_DIR + encodeURIComponent(a));
-  async function hydrate() {
+  /* v18 · fotos de Drive más rápidas: caché permanente en el dispositivo (IndexedDB), carga solo de lo que se ve
+     y máximo 4 descargas a la vez (antes se pedían todas juntas y se perdían al recargar). */
+  const idb = (() => {
+    let p = null; const open = () => p || (p = new Promise((res) => { try { const r = indexedDB.open('hub_fotos', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null); } catch (e) { res(null); } }));
+    const tx = async (mode, fn) => { const db = await open(); if (!db) return null; return new Promise((res) => { try { const t = db.transaction('f', mode), st = t.objectStore('f'); const q = fn(st); if (q) { q.onsuccess = () => res(q.result); q.onerror = () => res(null); } else { t.oncomplete = () => res(true); t.onerror = () => res(null); } } catch (e) { res(null); } }); };
+    return {
+      async get(id) { const r = await tx('readonly', (st) => st.get(id)); return r && r.d ? r.d : null; },
+      async set(id, d) { await tx('readwrite', (st) => { st.put({ d, t: Date.now() }, id); }); if (Math.random() < 0.06) this.trim(); },
+      async trim() { const db = await open(); if (!db) return; try { const t = db.transaction('f', 'readwrite'), st = t.objectStore('f'), all = []; st.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { all.push([c.key, (c.value && c.value.t) || 0]); c.continue(); } else if (all.length > 400) { all.sort((x, y) => x[1] - y[1]).slice(0, all.length - 320).forEach((k) => st.delete(k[0])); } }; } catch (e) {} }
+    };
+  })();
+  const dQ = []; let dRun = 0;
+  const imgsDe = (id) => Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((x) => (x.getAttribute('src') || '').endsWith('#drive_' + id));
+  function dPump() { while (dRun < 4 && dQ.length) { const id = dQ.shift(); dRun++; dLoad(id).then(() => { dRun--; dPump(); }, () => { dRun--; dPump(); }); } }
+  async function dLoad(id) {
+    let d = await idb.get(id);
+    if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); if (j && j.ok && j.data) { d = j.data; if (d.length < 450000) idb.set(id, d); } }
+    if (d) { driveCache[id] = d; imgsDe(id).forEach((x) => { x.src = d; }); }
+    driveBusy[id] = false;
+  }
+  let dIO = null;
+  function dVer(im) {
+    const id = (im.getAttribute('src') || '').split('#drive_')[1]; if (!id) return;
+    if (driveCache[id]) { im.src = driveCache[id]; return; }
+    if (driveBusy[id]) return; driveBusy[id] = true;
+    if (im.closest && im.closest('#hb-viewer')) dQ.unshift(id); else dQ.push(id);
+    dPump();
+  }
+  function hydrate() {
     const imgs = Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((im) => /#drive_/.test(im.getAttribute('src') || ''));
-    for (const im of imgs) {
-      const id = im.getAttribute('src').split('#drive_')[1]; if (!id || driveBusy[id]) continue;
-      if (driveCache[id]) { im.src = driveCache[id]; continue; }
-      driveBusy[id] = true;
-      api('GET', { action: 'foto_drive', id }).then((j) => { if (j && j.ok && j.data) { driveCache[id] = j.data; document.querySelectorAll('#hub img, #hb-viewer img').forEach((x) => { if ((x.getAttribute('src') || '').endsWith('#drive_' + id)) x.src = j.data; }); } }).catch(() => {}).finally(() => { driveBusy[id] = false; });
-    }
+    if (!imgs.length) return;
+    if (!('IntersectionObserver' in window)) { imgs.forEach(dVer); return; }
+    dIO = dIO || new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { dIO.unobserve(e.target); dVer(e.target); } }), { rootMargin: '400px 0px' });
+    imgs.forEach((im) => { const id = (im.getAttribute('src') || '').split('#drive_')[1]; if (driveCache[id]) { im.src = driveCache[id]; } else if (im.closest && im.closest('#hb-viewer')) dVer(im); else dIO.observe(im); });
   }
   let hyT = null; const queueHydrate = () => { clearTimeout(hyT); hyT = setTimeout(hydrate, 120); };
 
@@ -176,7 +202,11 @@
     try { j = await api0('POST', null, { action: 'fb_copiar', a: it.acts.slice(0, 12) }, 'fb_copiar'); } catch (e) { j = null; }
     if (j && j.omitido && it.intentos < 4) { it.intentos++; it.estado = 'espera'; sqPaint(); setTimeout(() => sqEnviar(it), 1500); return; }   // el servidor pidió esperar un segundo
     if (j && j.ok === true && !j.omitido) { it.estado = 'ok'; it.partes = (j.partes || []).join(', '); }
-    else { it.estado = 'error'; it.msg = j ? (j.error === 'sin_cuenta' ? 'falta la cuenta de servicio de Firebase' : 'Firebase no respondió') : 'sin conexión'; }
+    else {
+      if (!it.reint && !(j && j.error === 'sin_cuenta')) { it.reint = 1; it.estado = 'espera'; it.msg = 'reintentando en unos segundos…'; sqPaint(); setTimeout(() => sqEnviar(it), 20000); return; }   // un fallo suele ser pasajero
+      it.estado = 'error'; it.msg = j ? (j.error === 'sin_cuenta' ? 'falta la cuenta de servicio de Firebase' : 'Firebase no respondió') : 'sin conexión';
+      try { if (sqVisible() && Date.now() - (window.__fbAv || 0) > 300000) { window.__fbAv = Date.now(); toast('⚠️ Lo último no se copió a Firebase (' + it.msg + '). Toca la burbuja de arriba para reintentar.'); } } catch (e) {}
+    }
     sqPaint();
   }
   function sqAhora() { if (sqCur) sqEnviar(sqCur); SQ.filter((x) => x.estado === 'error').forEach((x) => sqEnviar(x)); }
@@ -410,7 +440,7 @@
     location.href = pageUrl(name) + qs;
   }
   function render() {
-    clearInterval(tick); if (map) { try { map.remove(); } catch (e) {} map = null; markers = {}; selMk = null; }
+    clearInterval(tick); clearTimeout(viajeT); viajeOn = false; if (map) { try { map.remove(); } catch (e) {} map = null; markers = {}; selMk = null; cluster = null; baseLayer = null; routeLine = null; }
     const s = PAGES.find((x) => x[0] === cur); $('hb-title').textContent = s ? s[3] : 'Inicio';
     document.title = (s ? s[3] + ' · ' : '') + 'Nuestro rincón';
     const v = view(); v.innerHTML = '<div class="hb-wrap" id="hb-w"></div>';
@@ -976,7 +1006,7 @@
 
   /* ---------------- LUGARES ---------------- */
   function placeDates(l) {
-    const s = new Set(l.fechas.filter(isDate)); photos().forEach((p) => { if (p.lugar_id === l.id && isDate(p.fecha)) s.add(p.fecha); });
+    const s = new Set((l.fechas || []).filter(isDate)); photos().forEach((p) => { if (p.lugar_id === l.id && isDate(p.fecha)) s.add(p.fecha); });
     return Array.from(s).sort();
   }
   function vLugares() {
@@ -1021,7 +1051,9 @@
     if (window.L) return Promise.resolve();
     return new Promise((res, rej) => {
       const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
-      const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; s.onload = res; s.onerror = () => rej(new Error('leaflet')); document.head.appendChild(s);
+      const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; s.onerror = () => rej(new Error('leaflet'));
+      s.onload = () => { const c2 = document.createElement('script'); c2.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js'; c2.onload = res; c2.onerror = res; document.head.appendChild(c2); };   // si falla el agrupador, el mapa funciona igual
+      document.head.appendChild(s);
     });
   }
   let mapTok = 0, gmSat = false;
@@ -1042,7 +1074,7 @@
   function lugMapa() {
     const tok = ++mapTok, host = $('hb-lb');
     host.innerHTML = (pick ? '<div class="hb-banner" id="hb-pb">📍 Toca el mapa para elegir el lugar. <button class="hb-btn ghost" id="hb-pc" type="button" style="margin:0 0 0 .5rem;padding:.2rem .7rem;color:#fff;border-color:#fff">Cancelar</button></div>' : '') +
-      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : '<button class="hb-btn ghost" id="hb-sat" type="button" style="margin:0 0 .6rem .4rem">' + (gmSat ? '🗺️ Mapa' : '🛰️ Satélite') + '</button>') + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
+      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : mapCtl()) + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
     $('hb-lt').onclick = () => {
       lugListOpen = !lugListOpen; try { localStorage.setItem('hb_lug_list', lugListOpen ? '1' : '0'); } catch (e) {}
       $('hb-mw').classList.toggle('collapsed', !lugListOpen); $('hb-lt').setAttribute('aria-expanded', String(lugListOpen));
@@ -1050,32 +1082,94 @@
       if (map) setTimeout(() => map.invalidateSize(), 60);
     };
     if (pick) $('hb-pc').onclick = () => { const d = pick; pick = null; editLugar(d.draft, true); };
-    if (!pick) {
-      $('hb-map').innerHTML = '<iframe id="hb-gm" title="Google Maps" src="' + esc(gmapSrc(selLugar ? lugarById(selLugar) : null, gmSat)) + '" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>';
-      $('hb-sat').onclick = () => { gmSat = !gmSat; $('hb-sat').textContent = gmSat ? '🗺️ Mapa' : '🛰️ Satélite'; $('hb-gm').src = gmapSrc(selLugar ? lugarById(selLugar) : null, gmSat); };
-      if (selLugar && lugarById(selLugar)) showPlace(selLugar);
-    } else loadLeaflet().then(() => {
+    loadLeaflet().then(() => {
       if (tok !== mapTok || map || cur !== 'lugares' || !$('hb-map')) return;   // otra pintada más reciente ya se encargó
       const L = window.L; map = L.map('hb-map', { zoomControl: true, attributionControl: true }).setView([13.7, -89.2], 8);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'origin' }).addTo(map);
-      const pts = [];
-      D.lugares.forEach((l) => { if (!D.mapa_pines || !isFinite(l.lat) || !isFinite(l.lng)) return; pts.push([l.lat, l.lng]);
-        const mk = L.marker([l.lat, l.lng], { icon: L.divIcon({ className: '', html: '<div class="hb-pin">📍</div>', iconSize: [26, 26], iconAnchor: [13, 24] }), title: l.nombre, keyboard: true }).addTo(map);
-        mk.on('click', () => showPlace(l.id)); markers[l.id] = mk; });
+      mapBaseSet(mapBase);
+      cluster = L.markerClusterGroup ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, disableClusteringAtZoom: 15, spiderfyOnMaxZoom: true, iconCreateFunction: (c) => L.divIcon({ className: '', html: '<div class="lp-c">' + c.getChildCount() + '</div>', iconSize: [44, 44] }) }) : L.layerGroup();
+      map.addLayer(cluster);
+      mapPinta(true);
       if (pick) map.on('click', (e) => { const d = pick; pick = null; d.draft.lat = e.latlng.lat.toFixed(6); d.draft.lng = e.latlng.lng.toFixed(6); editLugar(d.draft, true); });
-      else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 14 });
       if (selLugar && lugarById(selLugar)) showPlace(selLugar);
-    }).catch(() => { if (tok !== mapTok || !$('hb-map') || map) return; $('hb-map').innerHTML = '<p class="hb-small" style="padding:1rem">No se pudo cargar el mapa (¿sin conexión?). La lista sigue funcionando.</p>'; });
+      bindMapCtl();
+    }).catch(() => { if (tok !== mapTok || !$('hb-map') || map) return;
+      if (!pick) { $('hb-map').innerHTML = '<iframe id="hb-gm" title="Google Maps" src="' + esc(gmapSrc(selLugar ? lugarById(selLugar) : null, gmSat)) + '" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>'; if (selLugar && lugarById(selLugar)) showPlace(selLugar); }
+      else $('hb-map').innerHTML = '<p class="hb-small" style="padding:1rem">No se pudo cargar el mapa (¿sin conexión?). La lista sigue funcionando.</p>'; });
     $('hb-ll').querySelectorAll('.hb-item').forEach((b) => b.addEventListener('click', () => showPlace(b.dataset.id)));
+  }
+
+  /* ================= v18 · Mapa de lugares con fotos: pines con miniatura, agrupación, ruta y filtros ================= */
+  let cluster = null, baseLayer = null, routeLine = null, viajeT = 0, viajeOn = false, mapYear = '';
+  let mapBase = 'dark'; try { mapBase = localStorage.getItem('hb_map_base') || 'dark'; } catch (e) {}
+  const MAP_BASES = { osm: ['🗺️ Mapa', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', ''], dark: ['🌙 Oscuro', 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', '© OpenStreetMap © CARTO', 'abcd'], sat: ['🛰️ Satélite', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imágenes © Esri', ''] };
+  const MAP_ORD = ['dark', 'osm', 'sat'];
+  function mapBaseSet(k) {
+    if (!map || !window.L || !MAP_BASES[k]) return; mapBase = k; try { localStorage.setItem('hb_map_base', k); } catch (e) {}
+    if (baseLayer) { try { map.removeLayer(baseLayer); } catch (e) {} }
+    const b = MAP_BASES[k], o = { maxZoom: 19, attribution: b[2], referrerPolicy: 'origin' }; if (b[3]) o.subdomains = b[3];
+    baseLayer = window.L.tileLayer(b[1], o).addTo(map); baseLayer.bringToBack && baseLayer.bringToBack();
+    const bt = $('hb-sat'); if (bt) bt.textContent = MAP_BASES[MAP_ORD[(MAP_ORD.indexOf(k) + 1) % MAP_ORD.length]][0];
+  }
+  function lugFoto(l) {
+    const ph = photos().filter((p) => p.lugar_id === l.id); if (!ph.length) return null;
+    return ph.slice().sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))[0];
+  }
+  function lugAnios() { const y = new Set(); D.lugares.forEach((l) => placeDates(l).forEach((f) => y.add(String(f).slice(0, 4)))); return Array.from(y).filter(Boolean).sort().reverse(); }
+  function lugVisitados() { return D.lugares.filter((l) => isFinite(l.lat) && isFinite(l.lng) && l.estado !== 'por_visitar' && placeDates(l).length).sort((a, b) => String(placeDates(a)[0]).localeCompare(String(placeDates(b)[0]))); }
+  function mapCtl() {
+    const yrs = lugAnios();
+    return '<button class="hb-btn ghost" id="hb-sat" type="button" style="margin:0 0 .6rem .4rem">' + MAP_BASES[MAP_ORD[(MAP_ORD.indexOf(mapBase) + 1) % MAP_ORD.length]][0] + '</button>' +
+      (yrs.length ? '<select class="hb-in" id="hb-yr" aria-label="Filtrar por año" style="width:auto;margin:0 0 .6rem .4rem;display:inline-block"><option value="">Todos los años</option>' + yrs.map((y) => '<option value="' + y + '"' + (y === mapYear ? ' selected' : '') + '>' + y + '</option>').join('') + '</select>' : '') +
+      '<button class="hb-btn ghost" id="hb-rt" type="button" style="margin:0 0 .6rem .4rem">🧭 Ruta</button><button class="hb-btn ghost" id="hb-pl" type="button" style="margin:0 0 .6rem .4rem">▶ Nuestro viaje</button>';
+  }
+  function pinIcon(l) {
+    const ph = lugFoto(l), pv = l.estado === 'por_visitar';
+    return window.L.divIcon({ className: '', html: '<div class="lp' + (pv ? ' pv' : '') + '"><span class="lp-i">' + (ph ? '<img alt="" decoding="async" src="' + esc(thumbSrc(ph)) + '">' : (pv ? '⭐' : '📍')) + '</span></div>', iconSize: [48, 58], iconAnchor: [24, 56] });
+  }
+  function mapPinta(fit) {
+    if (!map || !cluster || !window.L) return; cluster.clearLayers(); markers = {}; const pts = [];
+    D.lugares.forEach((l) => {
+      if (!D.mapa_pines || !isFinite(l.lat) || !isFinite(l.lng)) return;
+      if (mapYear && !placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)) return;
+      pts.push([l.lat, l.lng]);
+      const mk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre, keyboard: true }); mk.bindTooltip(l.nombre, { direction: 'top', offset: [0, -50], className: 'lp-tip' });
+      mk.on('click', () => showPlace(l.id)); markers[l.id] = mk; cluster.addLayer(mk);
+    });
+    if (fit && !pick && pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 14 });
+    setTimeout(() => { try { hydrate(); } catch (e) {} }, 60);
+    if (routeLine) mapRuta(true);
+  }
+  function mapRuta(forzar) {
+    if (!map || !window.L) return;
+    if (routeLine) { try { map.removeLayer(routeLine); } catch (e) {} routeLine = null; if (!forzar) { const b = $('hb-rt'); if (b) b.classList.remove('on'); return; } }
+    const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)); if (v.length < 2) { if (!forzar) toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
+    const col = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6b9d';
+    routeLine = window.L.polyline(v.map((l) => [l.lat, l.lng]), { color: col, weight: 3, opacity: .85, dashArray: '8 8' }).addTo(map);
+    const b = $('hb-rt'); if (b) b.classList.add('on');
+  }
+  function mapViaje() {
+    const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)), b = $('hb-pl');
+    if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; return; }
+    if (v.length < 2) { toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
+    viajeOn = true; if (b) b.textContent = '⏹ Detener'; if (!routeLine) mapRuta(); let i = 0;
+    const paso = () => { if (!viajeOn || !map || cur !== 'lugares') { viajeOn = false; return; } if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje'; toast('Ese fue nuestro viaje 💖'); return; } showPlace(v[i].id); window.FX && FX.pagina && FX.pagina('rec'); i++; viajeT = setTimeout(paso, 3600); };
+    paso();
+  }
+  function bindMapCtl() {
+    const sb = $('hb-sat'); if (sb) sb.onclick = () => mapBaseSet(MAP_ORD[(MAP_ORD.indexOf(mapBase) + 1) % MAP_ORD.length]);
+    const yr = $('hb-yr'); if (yr) yr.onchange = () => { mapYear = yr.value; mapPinta(true); };
+    const rt = $('hb-rt'); if (rt) rt.onclick = () => mapRuta(false);
+    const pl = $('hb-pl'); if (pl) pl.onclick = mapViaje;
   }
   function showPlace(id) {
     const l = lugarById(id); if (!l) return; selLugar = id;
     $('hb-ll').querySelectorAll('.hb-item').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
     const gm = $('hb-gm'); if (gm) gm.src = gmapSrc(l, gmSat);
     if (map && isFinite(l.lat)) {
-      map.flyTo([l.lat, l.lng], Math.max(map.getZoom(), 14), { duration: .8 });
+      map.flyTo([l.lat, l.lng], Math.max(map.getZoom(), 15), { duration: .8 });
+      setTimeout(() => { document.querySelectorAll('.lp.sel').forEach((x) => x.classList.remove('sel')); const ic = markers[id] && markers[id]._icon; if (ic && ic.querySelector) { const q = ic.querySelector('.lp'); if (q) q.classList.add('sel'); } }, 950);
       if (selMk) { try { map.removeLayer(selMk); } catch (e) {} selMk = null; }
-      if (!markers[id] && window.L) selMk = window.L.marker([l.lat, l.lng], { icon: window.L.divIcon({ className: '', html: '<div class="hb-pin">📍</div>', iconSize: [26, 26], iconAnchor: [13, 24] }), title: l.nombre }).addTo(map);
+      if (!markers[id] && window.L) selMk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre }).addTo(map);
     }
     const d = $('hb-pd'); d.style.display = 'block'; d.innerHTML = placeCard(l); bindPlace(d, l);
     if (!pick) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1299,17 +1393,17 @@
   const INTROS = [['auto', 'Cambia cada día'], ['calendario', 'Calendario en perspectiva'], ['sobre', 'Sobre que se abre'], ['cortina', 'Cortina de teatro'], ['constelacion', 'Constelación de corazón'], ['faro', 'Faro de luz'], ['lluvia', 'Lluvia de cartas'], ['cajamusica', 'Caja de música'], ['globo', 'Globo de nieve'], ['polaroid', 'Polaroid'], ['latido', 'Latido']];
   function temaActual() { const p = prefs(); let t = FN().temas ? (p.tema || (D && D.tema) || 'auto') : 'clasico'; if (t === 'auto') t = temaAuto(); return t; }
   function esNoche() { let h = 12; if (SIM) { h = nowSV().getUTCHours(); return h >= 21 || h < 5; } try { h = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/El_Salvador' }).format(new Date())); } catch (e) { h = new Date().getHours(); } return h >= 21 || h < 5; }
-  /* v17 · 15 diseños: rota cada semana (lunes a domingo). Preferencia 'dis': auto · 0 (original) · 1 a 15 */
-  const DIS = [["Vino y oro", "r", "2", "1", "c", "serif"], ["Rosa algodón", "p", "2", "1", "c", "round"], ["Bosque", "s", "4", "2", "l", "serif"], ["Océano", "r", "s", "1", "b", "sans"], ["Atardecer", "g", "l", "1", "l", "script"], ["Lavanda", "p", "4", "m", "m", "round"], ["Neón medianoche", "n", "2", "2", "c", "mono"], ["Café", "f", "l", "1", "m", "serif"], ["Menta", "r", "4", "2", "b", "sans"], ["Cereza", "s", "2", "1", "l", "serif"], ["Cielo", "g", "s", "m", "c", "round"], ["Miel", "f", "2", "2", "b", "script"], ["Uva", "g", "l", "1", "c", "serif"], ["Grafito rosa", "f", "4", "2", "m", "sans"], ["Aurora", "g", "2", "m", "b", "round"]];
-  function disSemana() { const d = (x) => { const p = x.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000; }; const idx = Math.floor((d(todayStr()) - d('2026-12-28')) / 7); return ((((idx + 1) % 15) + 15) % 15) + 1; }
-  function disActual() { const v = prefs().dis; if (v === undefined || v === 'auto' || v === '') return disSemana(); return Math.max(0, Math.min(15, Number(v) || 0)); }
+  /* v17 · 40 diseños: rota cada semana (lunes a domingo). Preferencia 'dis': auto · 0 (original) · 1 a 40 */
+  const DIS = [["Vino y oro", "r", "2", "1", "c", "serif", "stars", "glow"], ["Rosa algodón", "p", "2", "1", "c", "round", "hearts", "float"], ["Bosque", "s", "4", "2", "l", "serif", "fireflies", "none"], ["Océano", "r", "s", "1", "b", "sans", "bubbles", "float"], ["Atardecer", "g", "l", "1", "l", "script", "drift", "glow"], ["Lavanda", "p", "4", "m", "m", "round", "petals", "pop"], ["Neón medianoche", "n", "2", "2", "c", "mono", "grid", "glow"], ["Café", "f", "l", "1", "m", "serif", "pulse", "none"], ["Menta", "r", "4", "2", "b", "sans", "bubbles", "pop"], ["Cereza", "s", "2", "1", "l", "serif", "petals", "none"], ["Cielo", "g", "s", "m", "c", "round", "snow", "float"], ["Miel", "f", "2", "2", "b", "script", "sparkles", "pop"], ["Uva", "g", "l", "1", "c", "serif", "aurora", "glow"], ["Grafito rosa", "f", "4", "2", "m", "sans", "none", "tilt"], ["Aurora", "g", "2", "m", "b", "round", "aurora", "float"], ["Coral", "b", "r", "1", "p", "hand", "waves", "float"], ["Turquesa", "x", "3", "2", "c", "sans", "waves", "glow"], ["Rubí", "k", "2", "1", "p", "slab", "sparkles", "pop"], ["Lila noche", "g", "r", "m", "c", "italic", "stars", "float"], ["Oro negro", "x", "l", "1", "p", "serif", "sparkles", "glow"], ["Sakura", "b", "r", "m", "m", "script", "petals", "float"], ["Jade", "u", "4", "2", "l", "cond", "fireflies", "none"], ["Zafiro", "n", "s", "1", "b", "sans", "rays", "glow"], ["Mandarina", "k", "3", "2", "p", "slab", "sparkles", "pop"], ["Frambuesa", "p", "r", "1", "c", "round", "hearts", "float"], ["Hielo", "g", "4", "m", "m", "cond", "snow", "tilt"], ["Otoño", "f", "l", "2", "l", "serif", "petals", "float"], ["Lavanda gris", "u", "2", "1", "m", "italic", "pulse", "none"], ["Limón", "k", "3", "2", "b", "hand", "bubbles", "pop"], ["Chocolate", "f", "l", "1", "c", "serif", "drift", "glow"], ["Magenta", "n", "r", "2", "p", "mono", "grid", "glow"], ["Océano profundo", "b", "s", "m", "b", "sans", "bubbles", "float"], ["Bosque encantado", "x", "4", "1", "l", "italic", "fireflies", "glow"], ["Atardecer rosa", "g", "2", "1", "c", "script", "drift", "float"], ["Medianoche dorada", "x", "r", "2", "p", "serif", "stars", "glow"], ["Ceniza roja", "s", "l", "1", "l", "cond", "pulse", "none"], ["Cielo nocturno", "g", "3", "m", "c", "round", "stars", "float"], ["Caramelo", "b", "2", "1", "m", "hand", "sparkles", "pop"], ["Violeta eléctrico", "n", "4", "2", "b", "mono", "rays", "glow"], ["Amanecer", "p", "r", "1", "c", "script", "drift", "float"]];
+  function disSemana() { const d = (x) => { const p = x.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000; }; const idx = Math.floor((d(todayStr()) - d('2026-12-28')) / 7), n = DIS.length; return ((((idx + 1) * 7 + 34) % n) + n) % n + 1; }
+  function disActual() { const v = prefs().dis; if (v === undefined || v === 'auto' || v === '') return disSemana(); return Math.max(0, Math.min(DIS.length, Number(v) || 0)); }
   function applyLook() {
     const p = prefs(), h = document.documentElement; let t = temaActual();
     if (p.noche !== false && FN().temas && disActual() <= 1 && (p.tema || (D && D.tema) || 'auto') === 'auto' && esNoche() && TEMAS.some((x) => x[0] === 'medianoche')) t = 'medianoche';
     const night = t === 'medianoche' && p.noche !== false && esNoche() && (p.tema || (D && D.tema) || 'auto') === 'auto';
     { const dv = disActual(), dd = DIS[dv - 1], fiesta = ['navidad', 'sanvalentin', 'doce'].indexOf(t) >= 0, auto = (p.tema || (D && D.tema) || 'auto') === 'auto';
-      if (dv && dd) { h.dataset.dis = dv; h.dataset.dc = dd[1]; h.dataset.dq = dd[2]; h.dataset.df = dd[3]; h.dataset.dh = dd[4]; h.dataset.dt = dd[5]; if (auto && !fiesta && !night) h.dataset.dpal = '1'; else delete h.dataset.dpal; }
-      else ['dis', 'dc', 'dq', 'df', 'dh', 'dt', 'dpal'].forEach((k) => delete h.dataset[k]); }
+      if (dv && dd) { h.dataset.dis = dv; h.dataset.dc = dd[1]; h.dataset.dq = dd[2]; h.dataset.df = dd[3]; h.dataset.dh = dd[4]; h.dataset.dt = dd[5]; h.dataset.da = dd[6]; h.dataset.dm = dd[7]; if (auto && !fiesta && !night) h.dataset.dpal = '1'; else delete h.dataset.dpal; }
+      else ['dis', 'dc', 'dq', 'df', 'dh', 'dt', 'da', 'dm', 'dpal'].forEach((k) => delete h.dataset[k]); }
     window.HB_FX_OFF = !FN().feedback; h.dataset.tema = t; aplicarMes(h); h.style.fontSize = Math.max(85, Math.min(140, Number(p.fuente) || 100)) + '%';
     h.classList.toggle('no-anim', !p.anim || RM); h.classList.toggle('alto', !!p.alto);
     document.body.classList.toggle('hb-bar', !!FN().barra);
@@ -2031,7 +2125,7 @@
     return b;
   }
   const nbCache = { t: 0, v: {} };
-  function nbGet() { const n = Date.now(); if (n - nbCache.t > 400) { nbCache.v = badges(); nbCache.t = n; } return nbCache.v; }
+  function nbGet() { const n = Date.now(); if (n - nbCache.t > 400) { nbCache.v = badges(); nbCache.t = n; try { lsS('nb', JSON.stringify({ d: todayStr(), v: nbCache.v })); } catch (e) {} } return nbCache.v; }
   function nbHtml(id) { const n = nbGet()[id]; return n ? '<em class="nb' + (n > 1 ? '' : ' dot') + '" aria-label="Novedad">' + (n > 1 ? n : '') + '</em>' : ''; }
   function nbOtros(excl) { const v = nbGet(); return Object.keys(v).some((k) => excl.indexOf(k) < 0 && v[k]); }
   function marcarVisita(p) {

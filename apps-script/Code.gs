@@ -616,7 +616,7 @@ function mapaResolver_(d) {
   return { ok: false, error: 'datos' };
 }
 
-var ACCIONES_HUB_ADMIN = { fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1, foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
+var ACCIONES_HUB_ADMIN = { estado_panel: 1, backup_enviar: 1, fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1, foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
   fecha_guardar: 1, fecha_borrar: 1, correos_guardar: 1, correos_leer: 1, correo_prueba: 1, recordatorios_activar: 1,
   carta_guardar: 1, carta_leer: 1, cartas_importar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
   meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1, acceso_set: 1, lecturas_listar: 1, carta_bloqueo: 1, notif_leer: 1, notif_guardar: 1, push_guardar: 1, push_borrar: 1, notif_prueba: 1, notif_regenerar: 1, respuestas_listar: 1, backup_exportar: 1, backup_restaurar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, adviento_guardar: 1 };
@@ -626,7 +626,7 @@ var ACCIONES_HUB_PUBLICAS = { fb_copiar: 1, fav: 1, correo_set: 1, pend_nota: 1,
 function hubPost_(accion, d) {
   if (!ACCIONES_HUB_PUBLICAS[accion] && !ACCIONES_HUB_ADMIN[accion]) return null;
   // Las acciones de solo lectura NO usan el candado (así el panel no se bloquea a sí mismo ni a ella).
-  var SOLO_LEER_ = { fin_leer: 1, fb_copiar: 1, fb_estado: 1, disp_listar: 1, carta_leer: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, notif_leer: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, correos_leer: 1, sistema_estado: 1, ella_admin_leer: 1, mapa_resolver: 1 };
+  var SOLO_LEER_ = { estado_panel: 1, fin_leer: 1, fb_copiar: 1, fb_estado: 1, disp_listar: 1, carta_leer: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, notif_leer: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, correos_leer: 1, sistema_estado: 1, ella_admin_leer: 1, mapa_resolver: 1 };
   var lock = null;
   if (!SOLO_LEER_[accion]) { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' }; }
   try {
@@ -659,6 +659,8 @@ function hubPost_(accion, d) {
     else if (accion === 'push_borrar') r = pushBorrarConfig_();
     else if (accion === 'respuestas_listar') r = respuestasListar_();
     else if (accion === 'backup_exportar') r = backupExportar_();
+    else if (accion === 'estado_panel') r = estadoPanel_();
+    else if (accion === 'backup_enviar') r = backupEnviar_();
     else if (accion === 'backup_restaurar') r = backupRestaurar_(d);
     else if (accion === 'manana_ver') r = mananaVer_();
     else if (accion === 'adviento_listar') r = adviento_(true);
@@ -1090,6 +1092,8 @@ function instalarTrigger_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'enviarRecordatorios') ScriptApp.deleteTrigger(t); });
   var hr = Number(leerConfig_().notif_hora); if (!(hr >= 0 && hr <= 23)) hr = 8;
   ScriptApp.newTrigger('enviarRecordatorios').timeBased().atHour(hr).nearMinute(0).everyDays(1).inTimezone(ZONA).create();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'respaldoSemanal') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('respaldoSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).inTimezone(ZONA).create();
   return { ok: true };
 }
 /** Ejecútala UNA vez desde el editor para conceder los permisos (correo, Drive y disparadores). */
@@ -1321,6 +1325,44 @@ function adventoGuardar_(d) {
   sh.appendRow(fila); return { ok: true };
 }
 
+
+
+// ---------------- v18: Estado del panel y copia de seguridad por correo ----------------
+/** Todo lo que muestra la pestaña «Estado» del panel admin, en una sola llamada. */
+function estadoPanel_() {
+  var hoy = hoy_(), cfg = leerConfig_(), ec = estadoCorreos_(), push = pushEstado_(cfg);
+  var err = 0, ultimo = '', desde = Date.now() - 864e5;
+  try {
+    var sh = hoja_(HOJA_REGISTRO), n = sh.getLastRow();
+    if (n > 1) {
+      var ini = Math.max(2, n - 300 + 1), v = sh.getRange(ini, 1, n - ini + 1, 3).getDisplayValues();
+      v.forEach(function (r) { var t = Date.parse(r[0]); if (/error|fall/i.test(String(r[2])) && t >= desde) { err++; ultimo = String(r[1]) + ': ' + String(r[2]).slice(0, 140); } });
+    }
+  } catch (e) {}
+  var auto = false; try { auto = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'respaldoSemanal'; }); } catch (e2) {}
+  var hr = Number(cfg.notif_hora); if (!(hr >= 0 && hr <= 23)) hr = 8;
+  var vinc = 0; try { vinc = dispListar_().dispositivos.length; } catch (e3) {}
+  var co = correos_();
+  return { ok: true, version: VERSION_SITIO, hoy: hoy, hora: hr, trigger: ec.trigger, cuota: ec.cuota, proximos: ec.proximos,
+    push: { listo: !!push.listo, dispositivos: push.dispositivos || { yo: 0, ella: 0 } },
+    respaldo: { ultimo: String(cfg.ultimo_respaldo || ''), auto: auto },
+    errores24h: err, ultimo_error: ultimo, correos: { yo: !!co.yo, ella: !!co.ella }, dispositivos_vinculados: vinc,
+    sitio_bloqueado: esVerdadero_(cfg.sitio_bloqueado) };
+}
+/** Manda al correo del administrador un archivo .json con todas las hojas. */
+function backupEnviar_() {
+  var to = correos_().yo; if (!to) return { ok: false, error: 'correo' };
+  var b = backupExportar_(), txt = JSON.stringify(b), kb = Math.round(txt.length / 1024);
+  if (kb > 24000) return { ok: false, error: 'grande' };
+  var nombre = 'nuestro-rincon-copia-' + hoy_() + '.json';
+  try {
+    MailApp.sendEmail({ to: to, subject: '💾 Copia de seguridad · Nuestro Rincón · ' + hoy_(), body: 'Adjunto va la copia de todas las hojas (' + b.filas + ' filas). Guárdala en un lugar seguro. Se restaura desde Admin → Ajustes.', attachments: [Utilities.newBlob(txt, 'application/json', nombre)], name: 'Nuestro Rincón' });
+  } catch (e) { registrar_('backup_enviar', 'ERROR: ' + String(e).slice(0, 120)); return { ok: false, error: 'correo' }; }
+  escribirConfig_('ultimo_respaldo', marca_()); registrar_('backup_enviar', kb + ' KB a ' + to.replace(/^(.).*(@.*)$/, '$1***$2'));
+  return { ok: true, kb: kb };
+}
+/** Disparador semanal (domingos 3 a. m.): se programa al activar los avisos diarios. */
+function respaldoSemanal() { try { backupEnviar_(); } catch (e) { registrar_('respaldoSemanal', 'ERROR: ' + String(e).slice(0, 120)); } }
 
 // ---------------- v16.9: carta de fin de año ----------------
 var HOJA_FIN = 'CARTA_ANUAL', CAB_FIN = ['anio', 'fecha', 'titulo', 'texto', 'musica', 'bloqueado'];
@@ -1831,7 +1873,7 @@ function fbSincronizarTodo_() {
 }
 function fbSincronizarTodoSeguro_() { try { return fbSincronizarTodo_(); } catch (e) { console.error('firebase: ' + e); return { ok: false, error: 'firebase' }; } }
 /** Acciones que cambian lo que ve la web: tras cada una se actualiza la copia en Firestore (las de solo lectura y avisos no). */
-var HUB_NO_COPIAR_ = { fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_listar: 1, disp_vincular: 1, disp_revocar: 1, disp_canjear: 1, carta_leer: 1, carta_leida: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, pend_nota: 1, pend_foto: 1, responder: 1, push_registrar: 1, push_quitar: 1, notif_leer: 1, notif_prueba: 1, correos_leer: 1, correos_guardar: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, sistema_estado: 1, ella_admin_leer: 1, foto_drive_admin: 1, mapa_resolver: 1, admin_entrar: 1, bloqueo_set: 1, stop_site: 1, start_site: 1 };
+var HUB_NO_COPIAR_ = { estado_panel: 1, backup_enviar: 1, fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_listar: 1, disp_vincular: 1, disp_revocar: 1, disp_canjear: 1, carta_leer: 1, carta_leida: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, pend_nota: 1, pend_foto: 1, responder: 1, push_registrar: 1, push_quitar: 1, notif_leer: 1, notif_prueba: 1, correos_leer: 1, correos_guardar: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, sistema_estado: 1, ella_admin_leer: 1, foto_drive_admin: 1, mapa_resolver: 1, admin_entrar: 1, bloqueo_set: 1, stop_site: 1, start_site: 1 };
 /** La web la llama POR DETRÁS después de cada cambio (así guardar no espera a Firebase). d.a = acciones que acaban de guardarse. */
 function fbCopiar_(d) {
   var cache = CacheService.getScriptCache();

@@ -75,6 +75,7 @@ function doGet(e) {
     if (accion === 'cartas_dias') return json_(cartasDias_());
     if (accion === 'carta_dia') return json_(cartaDia_(String(e.parameter.fecha || '')));
     if (accion === 'adviento') return json_(adviento_(false));
+    if (accion === 'carta_fin') return json_(cartaFin_(String(e.parameter.anio || ''), false));
     if (accion === 'resumen_anual') return json_(resumenAnual_(String(e.parameter.anio || '')));
     if (accion === 'adviento_dia') return json_(adventoDia_(e.parameter.dia, false));
     if (accion === 'ir') return irAlSitio_();
@@ -615,7 +616,7 @@ function mapaResolver_(d) {
   return { ok: false, error: 'datos' };
 }
 
-var ACCIONES_HUB_ADMIN = { fb_estado: 1, fb_sync: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1, foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
+var ACCIONES_HUB_ADMIN = { estado_panel: 1, backup_enviar: 1, fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_vincular: 1, disp_listar: 1, disp_revocar: 1, foto_guardar: 1, lugar_guardar: 1, lugar_borrar: 1, categoria_agregar: 1, config_guardar: 1,
   fecha_guardar: 1, fecha_borrar: 1, correos_guardar: 1, correos_leer: 1, correo_prueba: 1, recordatorios_activar: 1,
   carta_guardar: 1, carta_leer: 1, cartas_importar: 1, pend_listar: 1, pend_aprobar: 1, pend_rechazar: 1, foto_drive_admin: 1, foto_subir: 1, foto_borrar: 1, ella_admin_leer: 1, ella_admin_set: 1, mapa_resolver: 1, sorpresa_set: 1,
   meta_guardar: 1, meta_borrar: 1, capsula_borrar: 1, cancion_guardar: 1, cancion_borrar: 1, aniv_guardar: 1, sistema_estado: 1, sistema_reparar: 1, carta_correo_prueba: 1, acceso_set: 1, lecturas_listar: 1, carta_bloqueo: 1, notif_leer: 1, notif_guardar: 1, push_guardar: 1, push_borrar: 1, notif_prueba: 1, notif_regenerar: 1, respuestas_listar: 1, backup_exportar: 1, backup_restaurar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, adviento_guardar: 1 };
@@ -625,7 +626,7 @@ var ACCIONES_HUB_PUBLICAS = { fb_copiar: 1, fav: 1, correo_set: 1, pend_nota: 1,
 function hubPost_(accion, d) {
   if (!ACCIONES_HUB_PUBLICAS[accion] && !ACCIONES_HUB_ADMIN[accion]) return null;
   // Las acciones de solo lectura NO usan el candado (así el panel no se bloquea a sí mismo ni a ella).
-  var SOLO_LEER_ = { fb_copiar: 1, fb_estado: 1, disp_listar: 1, carta_leer: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, notif_leer: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, correos_leer: 1, sistema_estado: 1, ella_admin_leer: 1, mapa_resolver: 1 };
+  var SOLO_LEER_ = { estado_panel: 1, fin_leer: 1, fb_copiar: 1, fb_estado: 1, disp_listar: 1, carta_leer: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, notif_leer: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, correos_leer: 1, sistema_estado: 1, ella_admin_leer: 1, mapa_resolver: 1 };
   var lock = null;
   if (!SOLO_LEER_[accion]) { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { ok: false, error: 'ocupado' }; }
   try {
@@ -658,10 +659,14 @@ function hubPost_(accion, d) {
     else if (accion === 'push_borrar') r = pushBorrarConfig_();
     else if (accion === 'respuestas_listar') r = respuestasListar_();
     else if (accion === 'backup_exportar') r = backupExportar_();
+    else if (accion === 'estado_panel') r = estadoPanel_();
+    else if (accion === 'backup_enviar') r = backupEnviar_();
     else if (accion === 'backup_restaurar') r = backupRestaurar_(d);
     else if (accion === 'manana_ver') r = mananaVer_();
     else if (accion === 'adviento_listar') r = adviento_(true);
     else if (accion === 'adviento_leer') r = adventoDia_(d.dia, true);
+    else if (accion === 'fin_leer') r = cartaFin_(d.anio, true);
+    else if (accion === 'fin_guardar') r = cartaFinGuardar_(d);
     else if (accion === 'adviento_guardar') r = adventoGuardar_(d);
     else if (accion === 'lecturas_listar') r = lecturasListar_();
     else if (accion === 'foto_guardar') r = fotoGuardar_(d);
@@ -1087,6 +1092,8 @@ function instalarTrigger_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'enviarRecordatorios') ScriptApp.deleteTrigger(t); });
   var hr = Number(leerConfig_().notif_hora); if (!(hr >= 0 && hr <= 23)) hr = 8;
   ScriptApp.newTrigger('enviarRecordatorios').timeBased().atHour(hr).nearMinute(0).everyDays(1).inTimezone(ZONA).create();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'respaldoSemanal') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('respaldoSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).inTimezone(ZONA).create();
   return { ok: true };
 }
 /** Ejecútala UNA vez desde el editor para conceder los permisos (correo, Drive y disparadores). */
@@ -1261,25 +1268,29 @@ function cartaBloqueo_(d) {
   return { ok: true, bloqueadas: Object.keys(bl).sort() };
 }
 
-var HOJA_ADV = 'ADVIENTO', CAB_ADV = ['dia', 'tipo', 'titulo', 'texto', 'url', 'foto', 'bloqueado'];
-var ADV_ANIO = 2026, ADV_TIPOS = ['recuerdo', 'voz', 'salida', 'musica', 'plan', 'carta'];
+var HOJA_ADV = 'ADVIENTO', CAB_ADV = ['dia', 'tipo', 'titulo', 'texto', 'url', 'foto', 'bloqueado', 'anio'];
+/** v16.9: el año del calendario es el año en curso (el de 2026 queda archivado en la hoja con anio=2026). */
+function advAnio_() { return Number(hoy_().slice(0, 4)); }
+var ADV_TIPOS = ['recuerdo', 'voz', 'salida', 'musica', 'plan', 'carta'];
 function advHoja_() {
   var sh = hojaAuto_(HOJA_ADV, CAB_ADV), cache = CacheService.getScriptCache();
   if (!cache.get('adv_semilla')) {
+    if (sh.getRange(1, 8).getValue() !== 'anio') { sh.getRange(1, 8).setNumberFormat('@').setValue('anio'); var nf = sh.getLastRow(); if (nf > 1) sh.getRange(2, 8, nf - 1, 1).setNumberFormat('@').setValue('2026'); }
     var v = sh.getDataRange().getValues(), hay = false;
     for (var i = 1; i < v.length; i++) if (String(v[i][0]) === '12') hay = true;
-    if (!hay) sh.appendRow(['12', 'salida', '¡Hoy salimos, mi amor! 💃', 'Hoy es nuestro día para salir juntos. Este es solo el recordatorio: alístate bonita, que la salida real es hoy.', '', '', 'FALSE']);
+    if (!hay && advAnio_() === 2026) sh.appendRow(['12', 'salida', '¡Hoy salimos, mi amor! 💃', 'Hoy es nuestro día para salir juntos. Este es solo el recordatorio: alístate bonita, que la salida real es hoy.', '', '', 'FALSE', '2026']);
     cache.put('adv_semilla', '1', 21600);
   }
   return sh;
 }
 function advFilas_() {
   advHoja_(); var m = {};
-  filas_(HOJA_ADV).forEach(function (r) { var n = Number(r[0]); if (n >= 1 && n <= 24) m[n] = { dia: n, tipo: ADV_TIPOS.indexOf(r[1]) >= 0 ? r[1] : 'carta', titulo: r[2], texto: r[3], url: r[4], foto: r[5], bloqueado: esVerdadero_(r[6]) }; });
+  var ya = String(advAnio_());
+  filas_(HOJA_ADV).forEach(function (r) { var n = Number(r[0]); if (n >= 1 && n <= 24 && String(r[7] || '2026') === ya) m[n] = { dia: n, tipo: ADV_TIPOS.indexOf(r[1]) >= 0 ? r[1] : 'carta', titulo: r[2], texto: r[3], url: r[4], foto: r[5], bloqueado: esVerdadero_(r[6]) }; });
   return m;
 }
 function urlOk_(u) { u = String(u || '').trim(); return u === '' || /^https:\/\/[^\s<>"']{3,900}$/.test(u); }
-function advDia_(n) { return ADV_ANIO + '-12-' + (n < 10 ? '0' : '') + n; }
+function advDia_(n) { return advAnio_() + '-12-' + (n < 10 ? '0' : '') + n; }
 /** Lista de los 24 días. Pública: solo estado (sin contenido). Admin: con título y tipo. */
 function adviento_(admin) {
   var m = advFilas_(), hoy = hoy_(), out = [];
@@ -1290,7 +1301,7 @@ function adviento_(admin) {
     if (admin) { o.tipo = r ? r.tipo : ''; o.titulo = r ? r.titulo : ''; o.llena = llena; o.bloqueado = !!(r && r.bloqueado); }
     out.push(o);
   }
-  return { ok: true, hoy: hoy, anio: ADV_ANIO, dias: out };
+  return { ok: true, hoy: hoy, anio: advAnio_(), dias: out };
 }
 function adventoDia_(dia, admin) {
   var n = Number(dia); if (!(n >= 1 && n <= 24)) return { ok: false, error: 'datos' };
@@ -1308,10 +1319,75 @@ function adventoGuardar_(d) {
   var tipo = ADV_TIPOS.indexOf(d.tipo) >= 0 ? d.tipo : 'carta', url = String(d.url || '').trim(), foto = texto_(d.foto, 200);
   if (!urlOk_(url)) return { ok: false, error: 'url' };
   if (foto && !/^[\w.\-À-ſ ]+$/.test(foto) && !/^drive_[\w-]+$/.test(foto)) return { ok: false, error: 'datos' };
-  var fila = [String(n), tipo, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 3000), url, foto, d.bloqueado === true ? 'TRUE' : 'FALSE'];
+  var fila = [String(n), tipo, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 3000), url, foto, d.bloqueado === true ? 'TRUE' : 'FALSE', String(advAnio_())];
   var sh = advHoja_(), v = sh.getDataRange().getValues();
-  for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === n) { sh.getRange(i + 1, 1, 1, 7).setValues([fila]); return { ok: true }; }
+  for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === n && String(v[i][7] || '2026') === String(advAnio_())) { sh.getRange(i + 1, 1, 1, 8).setValues([fila]); return { ok: true }; }
   sh.appendRow(fila); return { ok: true };
+}
+
+
+
+// ---------------- v18: Estado del panel y copia de seguridad por correo ----------------
+/** Todo lo que muestra la pestaña «Estado» del panel admin, en una sola llamada. */
+function estadoPanel_() {
+  var hoy = hoy_(), cfg = leerConfig_(), ec = estadoCorreos_(), push = pushEstado_(cfg);
+  var err = 0, ultimo = '', desde = Date.now() - 864e5;
+  try {
+    var sh = hoja_(HOJA_REGISTRO), n = sh.getLastRow();
+    if (n > 1) {
+      var ini = Math.max(2, n - 300 + 1), v = sh.getRange(ini, 1, n - ini + 1, 3).getDisplayValues();
+      v.forEach(function (r) { var t = Date.parse(r[0]); if (/error|fall/i.test(String(r[2])) && t >= desde) { err++; ultimo = String(r[1]) + ': ' + String(r[2]).slice(0, 140); } });
+    }
+  } catch (e) {}
+  var auto = false; try { auto = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'respaldoSemanal'; }); } catch (e2) {}
+  var hr = Number(cfg.notif_hora); if (!(hr >= 0 && hr <= 23)) hr = 8;
+  var vinc = 0; try { vinc = dispListar_().dispositivos.length; } catch (e3) {}
+  var co = correos_();
+  return { ok: true, version: VERSION_SITIO, hoy: hoy, hora: hr, trigger: ec.trigger, cuota: ec.cuota, proximos: ec.proximos,
+    push: { listo: !!push.listo, dispositivos: push.dispositivos || { yo: 0, ella: 0 } },
+    respaldo: { ultimo: String(cfg.ultimo_respaldo || ''), auto: auto },
+    errores24h: err, ultimo_error: ultimo, correos: { yo: !!co.yo, ella: !!co.ella }, dispositivos_vinculados: vinc,
+    sitio_bloqueado: esVerdadero_(cfg.sitio_bloqueado) };
+}
+/** Manda al correo del administrador un archivo .json con todas las hojas. */
+function backupEnviar_() {
+  var to = correos_().yo; if (!to) return { ok: false, error: 'correo' };
+  var b = backupExportar_(), txt = JSON.stringify(b), kb = Math.round(txt.length / 1024);
+  if (kb > 24000) return { ok: false, error: 'grande' };
+  var nombre = 'nuestro-rincon-copia-' + hoy_() + '.json';
+  try {
+    MailApp.sendEmail({ to: to, subject: '💾 Copia de seguridad · Nuestro Rincón · ' + hoy_(), body: 'Adjunto va la copia de todas las hojas (' + b.filas + ' filas). Guárdala en un lugar seguro. Se restaura desde Admin → Ajustes.', attachments: [Utilities.newBlob(txt, 'application/json', nombre)], name: 'Nuestro Rincón' });
+  } catch (e) { registrar_('backup_enviar', 'ERROR: ' + String(e).slice(0, 120)); return { ok: false, error: 'correo' }; }
+  escribirConfig_('ultimo_respaldo', marca_()); registrar_('backup_enviar', kb + ' KB a ' + to.replace(/^(.).*(@.*)$/, '$1***$2'));
+  return { ok: true, kb: kb };
+}
+/** Disparador semanal (domingos 3 a. m.): se programa al activar los avisos diarios. */
+function respaldoSemanal() { try { backupEnviar_(); } catch (e) { registrar_('respaldoSemanal', 'ERROR: ' + String(e).slice(0, 120)); } }
+
+// ---------------- v16.9: carta de fin de año ----------------
+var HOJA_FIN = 'CARTA_ANUAL', CAB_FIN = ['anio', 'fecha', 'titulo', 'texto', 'musica', 'bloqueado'];
+function finFila_(anio) {
+  var sh = hojaAuto_(HOJA_FIN, CAB_FIN), v = sh.getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (String(v[i][0]) === String(anio)) return { fila: i + 1, sh: sh, anio: String(v[i][0]), fecha: valorCfg_(v[i][1]) || (anio + '-12-31'), titulo: String(v[i][2] || ''), texto: String(v[i][3] || ''), musica: String(v[i][4] || ''), bloqueado: esVerdadero_(v[i][5]) };
+  return { fila: 0, sh: sh, anio: String(anio), fecha: anio + '-12-31', titulo: 'Carta de fin de año', texto: '', musica: '', bloqueado: false };
+}
+/** Pública: devuelve la carta solo si ya llegó su fecha, no está bloqueada y tiene texto. */
+function cartaFin_(anio, admin) {
+  var y = /^\d{4}$/.test(String(anio)) ? String(anio) : hoy_().slice(0, 4), f = finFila_(y), hoy = hoy_();
+  var vacia = !f.texto.trim();
+  if (admin) return { ok: true, anio: y, fecha: f.fecha, titulo: f.titulo, texto: f.texto, musica: f.musica, bloqueado: f.bloqueado, vacia: vacia };
+  if (vacia || f.bloqueado) return { ok: true, pronto: true, anio: y, fecha: f.fecha, sin_texto: vacia };
+  if (f.fecha > hoy) return { ok: true, pronto: true, anio: y, fecha: f.fecha };
+  return { ok: true, anio: y, fecha: f.fecha, titulo: f.titulo, texto: f.texto, musica: /^https:\/\/[^\s<>"']{3,900}$/.test(f.musica) ? f.musica : '' };
+}
+function cartaFinGuardar_(d) {
+  var y = /^\d{4}$/.test(String(d.anio)) ? String(d.anio) : hoy_().slice(0, 4), fecha = String(d.fecha || y + '-12-31');
+  if (!fechaOk_(fecha)) return { ok: false, error: 'fecha' };
+  var musica = String(d.musica || '').trim(); if (!urlOk_(musica)) return { ok: false, error: 'url' };
+  var f = finFila_(y), fila = [y, fecha, texto_(d.titulo, 120), String(d.texto == null ? '' : d.texto).replace(/\r/g, '').slice(0, 12000), musica, d.bloqueado === true ? 'TRUE' : 'FALSE'];
+  if (f.fila) f.sh.getRange(f.fila, 1, 1, 6).setNumberFormat('@').setValues([fila]);
+  else { f.sh.appendRow(fila); f.sh.getRange(f.sh.getLastRow(), 1, 1, 6).setNumberFormat('@'); }
+  return { ok: true };
 }
 
 // ---------------- v15.2: respuestas de ella, copia de seguridad, vista "Mañana" y resumen del año ----------------
@@ -1383,7 +1459,7 @@ function mananaVer_() {
     if (bl[man]) alertas.push('La carta de mañana está BLOQUEADA a mano: ella no podrá abrirla hasta que la habilites.');
   }
   var n = Number(man.slice(8));
-  if (man.slice(0, 7) === ADV_ANIO + '-12' && n >= 1 && n <= 24) {
+  if (man.slice(0, 7) === advAnio_() + '-12' && n >= 1 && n <= 24) {
     var a = advFilas_()[n], llena = !!(a && (String(a.texto).trim() || String(a.url).trim() || String(a.foto).trim()));
     out.adviento = { dia: n, tipo: a ? a.tipo : '', titulo: a ? a.titulo : '', llena: llena, bloqueado: !!(a && a.bloqueado) };
     if (!llena) alertas.push('La ventana ' + n + ' del adviento (mañana) está VACÍA.');
@@ -1633,7 +1709,7 @@ function notificarDiario_(hoy, enviados, props) {
     var f = filas_(HOJA_CARTAS).filter(function (r) { return String(r[0]) === hoy && String(r[2]).trim(); })[0];
     if (f && !cartasBloq_()[hoy] && marca('nt|carta|' + hoy)) { avisar_('ella', '💌 Tu carta de hoy', notifPlantilla_('notif_txt_carta', NOTIF_TXT_CARTA_, { titulo: String(f[1] || 'para ti'), fecha: hoy }), url + '&f=' + hoy); n++; }
   }
-  if (notifTipoOn_('adviento') && hoy.slice(0, 7) === ADV_ANIO + '-12') {
+  if (notifTipoOn_('adviento') && hoy.slice(0, 7) === advAnio_() + '-12') {
     var dia = Number(hoy.slice(8)), a = dia >= 1 && dia <= 24 ? advFilas_()[dia] : null;
     if (a && !a.bloqueado && (String(a.texto).trim() || String(a.url).trim() || String(a.foto).trim()) && marca('nt|adv|' + hoy)) { avisar_('ella', '🎄 Adviento: ventana ' + dia, notifPlantilla_('notif_txt_adviento', NOTIF_TXT_ADV_, { dia: dia, titulo: String(a.titulo || '') }), sitioUrl_() + 'adviento.html'); n++; }
   }
@@ -1778,7 +1854,7 @@ function fbSincronizarAdviento_() {
   var m = advFilas_(), ops = [], n, abiertas = 0;
   for (n = 1; n <= 24; n++) {
     var r = m[n], llena = !!(r && (String(r.texto).trim() || String(r.url).trim() || String(r.foto).trim()));
-    if (llena && !r.bloqueado) { abiertas++; ops.push({ set: 'adviento/' + n, campos: { tipo: String(r.tipo || ''), titulo: String(r.titulo || ''), texto: String(r.texto || ''), url: String(r.url || ''), foto: String(r.foto || ''), desde: { __ts: new Date(Date.UTC(ADV_ANIO, 11, n, 6, 0, 0)).toISOString() } } }); }
+    if (llena && !r.bloqueado) { abiertas++; ops.push({ set: 'adviento/' + n, campos: { tipo: String(r.tipo || ''), titulo: String(r.titulo || ''), texto: String(r.texto || ''), url: String(r.url || ''), foto: String(r.foto || ''), desde: { __ts: new Date(Date.UTC(advAnio_(), 11, n, 6, 0, 0)).toISOString() } } }); }
     else ops.push({ del: 'adviento/' + n });
   }
   ops.push({ set: 'indice/adviento', campos: { dia: hoy_(), json: JSON.stringify(adviento_(false)) } });
@@ -1797,7 +1873,7 @@ function fbSincronizarTodo_() {
 }
 function fbSincronizarTodoSeguro_() { try { return fbSincronizarTodo_(); } catch (e) { console.error('firebase: ' + e); return { ok: false, error: 'firebase' }; } }
 /** Acciones que cambian lo que ve la web: tras cada una se actualiza la copia en Firestore (las de solo lectura y avisos no). */
-var HUB_NO_COPIAR_ = { fb_estado: 1, fb_sync: 1, disp_listar: 1, disp_vincular: 1, disp_revocar: 1, disp_canjear: 1, carta_leer: 1, carta_leida: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, pend_nota: 1, pend_foto: 1, responder: 1, push_registrar: 1, push_quitar: 1, notif_leer: 1, notif_prueba: 1, correos_leer: 1, correos_guardar: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, sistema_estado: 1, ella_admin_leer: 1, foto_drive_admin: 1, mapa_resolver: 1, admin_entrar: 1, bloqueo_set: 1, stop_site: 1, start_site: 1 };
+var HUB_NO_COPIAR_ = { estado_panel: 1, backup_enviar: 1, fin_leer: 1, fin_guardar: 1, fb_estado: 1, fb_sync: 1, disp_listar: 1, disp_vincular: 1, disp_revocar: 1, disp_canjear: 1, carta_leer: 1, carta_leida: 1, lecturas_listar: 1, respuestas_listar: 1, manana_ver: 1, adviento_listar: 1, adviento_leer: 1, backup_exportar: 1, pend_listar: 1, pend_nota: 1, pend_foto: 1, responder: 1, push_registrar: 1, push_quitar: 1, notif_leer: 1, notif_prueba: 1, correos_leer: 1, correos_guardar: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, sistema_estado: 1, ella_admin_leer: 1, foto_drive_admin: 1, mapa_resolver: 1, admin_entrar: 1, bloqueo_set: 1, stop_site: 1, start_site: 1 };
 /** La web la llama POR DETRÁS después de cada cambio (así guardar no espera a Firebase). d.a = acciones que acaban de guardarse. */
 function fbCopiar_(d) {
   var cache = CacheService.getScriptCache();
@@ -1851,7 +1927,7 @@ function fbSyncAccion_() {
 }
 
 
-var VERSION_SITIO = 'v16.8';
+var VERSION_SITIO = 'v16.9';
 var HOJA_METAS = 'METAS', HOJA_CAPSULAS = 'CAPSULAS', HOJA_CANCIONES = 'CANCIONES', HOJA_ANIV = 'ANIVERSARIOS';
 var CAB_METAS = ['id', 'texto', 'hecha', 'fecha_hecha', 'nota', 'orden', 'creado'];
 var CAB_CAPS = ['id', 'autor', 'titulo', 'texto', 'abre', 'creado'];

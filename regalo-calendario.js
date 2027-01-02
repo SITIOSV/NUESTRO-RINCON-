@@ -32,13 +32,11 @@
   /* --- Fechas (puente con el original; con respaldo propio) --- */
   const EXP = () => window.__EXP || null;
   function fallbackToday() {
+    if (window.HBFecha) return window.HBFecha.todayUTC();
     try {
       const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
       return Date.UTC(p[0], p[1] - 1, p[2]);
-    } catch (e) {
-      const d = new Date(Date.now() - 6 * 3600 * 1000);
-      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-    }
+    } catch (e) { const d = new Date(Date.now() - 6 * 3600 * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
   }
   const startUTC = () => (EXP() ? EXP().START_UTC : Date.UTC(2026, 10, 11));
   const lastUTC = () => (EXP() ? EXP().LAST_UTC : Date.UTC(2026, 11, 12));
@@ -483,7 +481,18 @@
     } catch (e) {}
     api('POST', null, { action: 'carta_leida', fecha }).catch(() => {});
   }
-  async function fetchDaily(fecha) {
+  /* v17: primero lo que ya está guardado en este dispositivo (abre al instante) y se actualiza en segundo plano;
+     además se adelanta la carta de hoy apenas carga la página, para que al tocar ya esté lista. */
+  const dailyNet = {};
+  function fetchDaily(fecha) {
+    const KEY = 'hub_cartas'; let hit = null;
+    try { hit = (JSON.parse(localStorage.getItem(KEY) || '{}'))[fecha]; } catch (e) {}
+    const net = () => (dailyNet[fecha] = dailyNet[fecha] || fetchDailyNet(fecha).finally(() => { setTimeout(() => { delete dailyNet[fecha]; }, 3000); }));
+    if (hit && hit.texto) { net().catch(() => {}); return Promise.resolve({ estado: 'ok', titulo: String(hit.titulo || ''), texto: String(hit.texto), cache: true }); }
+    return net();
+  }
+  setTimeout(() => { try { const d = new Date(todayUTC()); fetchDaily(d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0')).catch(() => {}); } catch (e) {} }, 900);
+  async function fetchDailyNet(fecha) {
     const KEY = 'hub_cartas';
     try {
       const j = await api('GET', { action: 'carta_dia', fecha });

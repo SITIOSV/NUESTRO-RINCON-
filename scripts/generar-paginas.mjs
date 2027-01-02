@@ -11,7 +11,7 @@ const plantilla = fs.readFileSync(path.join(raiz, 'scripts/plantillas/pagina.htm
 const salida = path.join(raiz, 'sitio');
 const comprobar = process.argv.includes('--check');
 
-const CSP_BASE = "default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self' https://firestore.googleapis.com https://script.google.com https://script.googleusercontent.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; frame-src https://www.google.com; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'self'; manifest-src 'self'";
+const CSP_BASE = "default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://cdnjs.cloudflare.com; connect-src 'self' https://firestore.googleapis.com https://script.google.com https://script.googleusercontent.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; frame-src https://www.google.com; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'self'; manifest-src 'self'";
 const CSP_ADVIENTO = CSP_BASE.replace(
   'frame-src https://www.google.com;',
   "frame-src https://www.google.com https://open.spotify.com https://www.youtube-nocookie.com https://drive.google.com; media-src 'self' https:;"
@@ -43,7 +43,7 @@ const paginas = [
     extraHead: OG,
     extraCss: '<link rel="stylesheet" href="intro.css">',
     cuerpo: INTRO,
-    preScripts: '<script src="variedad.js"></script>\n<script src="intro.js"></script>'
+    preScripts: '<script src="busy.js"></script>\n<script src="variedad.js"></script>\n<script src="intro.js"></script>'
   },
   { archivo: 'adviento.html', titulo: 'Calendario de adviento · Nuestro rincón', pagina: 'adviento', csp: CSP_ADVIENTO },
   { archivo: 'cartas.html', titulo: 'Cartas diarias · Nuestro rincón', pagina: 'cartas' },
