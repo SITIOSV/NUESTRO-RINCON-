@@ -1081,7 +1081,7 @@
   function lugMapa() {
     const tok = ++mapTok, host = $('hb-lb');
     host.innerHTML = (pick ? '<div class="hb-banner" id="hb-pb">📍 Toca el mapa para elegir el lugar. <button class="hb-btn ghost" id="hb-pc" type="button" style="margin:0 0 0 .5rem;padding:.2rem .7rem;color:#fff;border-color:#fff">Cancelar</button></div>' : '') +
-      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : '<a class="hb-btn ghost" href="video.html" style="margin:0 0 .6rem .5rem;text-decoration:none">🎬 Crear video</a>' + mapCtl()) + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
+      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : '<button class="hb-btn ghost" id="hb-vc" type="button" style="margin:0 0 .6rem .5rem">🎬 Crear video</button>' + mapCtl()) + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
     $('hb-lt').onclick = () => {
       lugListOpen = !lugListOpen; try { localStorage.setItem('hb_lug_list', lugListOpen ? '1' : '0'); } catch (e) {}
       $('hb-mw').classList.toggle('collapsed', !lugListOpen); $('hb-lt').setAttribute('aria-expanded', String(lugListOpen));
@@ -1234,6 +1234,86 @@
     mux.finalize();
     return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), audio: !!audio };
   }
+  /* Intro del calendario dibujada en lienzo: abre el video del recorrido. */
+  function introVideo(fecha, msg) {
+const c=document.createElement('canvas'); c.width=1080; c.height=1920; const x=c.getContext('2d');
+const MES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+const INI=Date.UTC(2026,10,11), FPS=30, DUR=11, S=2, CE=150, W=7*CE+80;
+const sh=document.createElement('canvas'), g=sh.getContext('2d');
+let T, H, off, dias, previos, tx, ty, pintado;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const ease=t=>t*t*(3-2*t);
+
+function preparar(){
+  T=clamp(Date.parse(fecha)||Date.now(),INI,Date.UTC(2027,11,31));
+  const d=new Date(T), y=d.getUTCFullYear(), m=d.getUTCMonth();
+  off=(new Date(Date.UTC(y,m,1)).getUTCDay()+6)%7;
+  dias=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+  previos=[]; for(let i=1;i<d.getUTCDate();i++) if(Date.UTC(y,m,i)>=INI) previos.push(i);
+  H=280+Math.ceil((off+dias)/7)*CE+40;
+  const p=off+d.getUTCDate()-1;
+  tx=40+(p%7)*CE+CE/2; ty=280+Math.floor(p/7)*CE+CE/2;
+  sh.width=W*S; sh.height=H*S; pintado='';
+}
+function caja(a,b,w,h,r){g.beginPath();g.roundRect(a,b,w,h,r);}
+function hoja(n,luz){
+  if(pintado===n+'|'+luz) return; pintado=n+'|'+luz;
+  const d=new Date(T), y=d.getUTCFullYear(), m=d.getUTCMonth();
+  g.setTransform(S,0,0,S,0,0); g.clearRect(0,0,W,H);
+  g.fillStyle='#240b18'; caja(0,0,W,H,36); g.fill();
+  g.textAlign='center'; g.textBaseline='middle';
+  g.fillStyle='#f7e29c'; g.font='700 72px Cinzel,serif'; g.fillText(MES[m]+' '+y,W/2,110);
+  g.font='600 34px Montserrat,sans-serif'; g.fillStyle='#b9a8a5';
+  [...'LMMJVSD'].forEach((l,i)=>g.fillText(l,40+i*CE+CE/2,235));
+  for(let i=1;i<=dias;i++){
+    const p=off+i-1, a=40+(p%7)*CE+6, b=280+Math.floor(p/7)*CE+6, w=CE-12;
+    const u=Date.UTC(y,m,i), pas=previos.indexOf(i)>=0&&previos.indexOf(i)<n, hoy=u===T;
+    g.globalAlpha=u<INI?.42:1;
+    g.fillStyle=hoy&&luz?'#c2164a':pas?'#6b2430':'#3a1527'; caja(a,b,w,w,20); g.fill();
+    if(pas||hoy){g.strokeStyle='#d4af37';g.lineWidth=hoy&&luz?7:2;g.stroke();}
+    g.fillStyle=pas?'#ffe2a0':'#fff5e9'; g.font='600 52px Montserrat,sans-serif'; g.fillText(i,a+w/2,b+w/2);
+    if(pas){g.strokeStyle='#f7e29c';g.lineWidth=5;g.beginPath();g.moveTo(a+20,b+w*.62);g.lineTo(a+w-20,b+w*.38);g.stroke();}
+  }
+  g.globalAlpha=1;
+}
+function camara(p){
+  const k=Math.min(1080*.92/W,1920*.82/H), X=W*.5, Y=H*.46;
+  const a=f=>[X+(tx-X)*f,Y+(ty-Y)*f];
+  const K=[[0,X,Y,56,k*.78],[.42,...a(.6),52,k*1.2],[.68,...a(.93),46,k*2.3],[.86,tx,ty,22,k*3.6],[1,tx,ty,0,3.8]];
+  let i=0; while(i<3&&p>K[i+1][0]) i++;
+  const t=ease(clamp((p-K[i][0])/(K[i+1][0]-K[i][0])));
+  return K[i].map((v,j)=>v+(K[i+1][j]-v)*t);
+}
+function dibujar(t){
+  x.fillStyle='#12060d'; x.fillRect(0,0,1080,1920);
+  if(t<7.9){
+    const n=Math.floor(clamp((t-1.1)/3.1)*previos.length); hoja(n,t>5);
+    const [,fx,fy,ang,z]=camara(clamp(t/7.5)), r=ang*Math.PI/180, sn=Math.sin(r), cs=Math.cos(r), P=2600;
+    const pr=v=>{const dy=(v-fy)*z, den=P-dy*sn; if(den<P*.2) return null; const s=P/den; return [960+dy*cs*s,s];};
+    for(let v=0;v<H;v+=4){
+      const a=pr(v), b=pr(Math.min(v+4,H)); if(!a||!b||b[0]<0||a[0]>1920) continue;
+      const s=(a[1]+b[1])/2;
+      x.drawImage(sh,0,v*S,W*S,Math.min(4,H-v)*S,540-fx*z*s,a[0],W*z*s,b[0]-a[0]+1);
+    }
+  } else {
+    for(let i=0;i<26;i++){
+      x.globalAlpha=.25+(i%5)*.12; x.fillStyle=i%3?'#e23a6a':'#f7e29c';
+      x.font=(30+(i*17)%60)+'px serif'; x.textAlign='center';
+      x.fillText('♥',(i*397)%1080+Math.sin(t+i)*30, 2000-(((t-7.9)*(160+i*9)+i*211)%2100));
+    }
+    x.globalAlpha=clamp((t-8.1)/.8); x.fillStyle='#fff5e9'; x.textAlign='center';
+    let tam=150; do{x.font=tam+'px "Great Vibes",cursive';tam-=4;}while(x.measureText(msg).width>980&&tam>40);
+    x.fillText(msg,540,920);
+    const d=new Date(T); x.font='600 40px Montserrat,sans-serif'; x.fillStyle='#f7e29c';
+    x.fillText(d.getUTCDate()+' de '+MES[d.getUTCMonth()].toLowerCase()+' de '+d.getUTCFullYear(),540,1050);
+    x.globalAlpha=1;
+  }
+  const fl=Math.max(0,1-Math.abs(t-7.9)/.45), negro=clamp(1-t/1.2);
+  if(fl){x.fillStyle=`rgba(255,240,225,${fl})`;x.fillRect(0,0,1080,1920);}
+  if(negro){x.fillStyle=`rgba(18,6,13,${negro})`;x.fillRect(0,0,1080,1920);}
+}
+preparar(); return (t)=>{ dibujar(t); return c; };
+  }
   /* Video del recorrido: se dibuja en un lienzo y se graba en el propio dispositivo. */
   async function videoViaje(v, cual, conSonido) {
     const W0 = 720, H0 = 1280;
@@ -1256,6 +1336,10 @@
     const texto = (t, y, tam, color) => { g.textAlign = 'center'; g.fillStyle = color || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 80) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 60)); };
     const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
     const escenas = [{ s: 2.5, d: () => { fondo(); texto('Nuestro viaje', 580, 72, '#f6d78b'); texto('💖', 700, 80); } }];
+    await Promise.all(['700 72px Cinzel', '150px "Great Vibes"', '600 40px Montserrat'].map((f) => document.fonts.load(f))).catch(() => {});
+    const intro = introVideo(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador' }).format(new Date()), 'Te amo, mi reina ♥');
+    escenas.unshift({ s: 11, d: (a) => g.drawImage(intro(a * 11), 0, 0, W0, H0) });
+    const titulo = (t) => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 40, W0, 90); texto(t, 100, 36, '#f6d78b'); };
     let previo = null;
     for (let k = 0; k < v.length; k++) {
       if (!sigue()) return;
@@ -1263,10 +1347,17 @@
       const l = v[k], f = placeDates(l)[0], m = await mapa(l), antes = previo; previo = m;
       const fs = (await Promise.all(photos().filter((p) => p.lugar_id === l.id).slice(0, 3).map(foto))).filter(Boolean);
       const rotulo = () => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 1010, W0, 270); texto(l.nombre, 1080, 44); texto(fmtDate(f), 1210, 30, '#f6d78b'); };
-      escenas.push({ s: 2.5, d: (a) => { const e = 1 + a * .25, t = conSonido && antes ? Math.min(1, a / .35) : 1, corre = (1 - t * t * (3 - 2 * t)) * W0; if (corre > 0) g.drawImage(antes, corre - W0, 0); g.drawImage(m, (W0 - W0 * e) / 2 + corre, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, H0 - 10); } });
-      fs.forEach((im) => escenas.push({ s: 2.2, d: (a) => { fondo(); const e = Math.min(680 / im.width, 920 / im.height) * (1 + a * .05), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 520 - h / 2, w, h); g.globalAlpha = 1; rotulo(); } }));
+      escenas.push({ dir: -1, s: 2.5, d: (a) => { const e = 1 + a * .25, t = 1, corre = (1 - t * t * (3 - 2 * t)) * W0; if (corre > 0) g.drawImage(antes, corre - W0, 0); g.drawImage(m, (W0 - W0 * e) / 2 + corre, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫'); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, H0 - 10); } });
+      fs.forEach((im, i) => escenas.push({ dir: i ? 0 : 1, s: 2.2, d: (a) => { fondo(); const e = Math.min(680 / im.width, 920 / im.height) * (1 + a * .05), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 520 - h / 2, w, h); g.globalAlpha = 1; rotulo(); titulo('Nuestros recuerdos 📸'); } }));
     }
     escenas.push({ s: 3.5, d: () => { fondo(); texto('Esos son nuestros viajes ' + cual, 560, 56, '#f6d78b'); texto('💖', 820, 90); } });
+    /* La cámara baja a las fotos (dir 1) y sube otra vez al mapa (dir -1). */
+    const capa = () => { const c = document.createElement('canvas'); c.width = W0; c.height = H0; return c; }, A = capa(), B = capa();
+    escenas.forEach((es, i) => { if (!es.dir) return; const ant = escenas[i - 1]; escenas[i] = { s: es.s, d: (a) => {
+      const t = Math.min(1, a * es.s / .8); if (t >= 1) return es.d(a);
+      const q = t * t * (3 - 2 * t); ant.d(1); A.getContext('2d').drawImage(cv, 0, 0); es.d(a); B.getContext('2d').drawImage(cv, 0, 0);
+      g.drawImage(A, 0, -es.dir * q * H0); g.drawImage(B, 0, es.dir * (1 - q) * H0);
+    } }; });
     if (!sigue()) return;
     $('vj-e').textContent = 'Grabando el video… no salgas de esta pantalla.';
     escenas[0].d(0);
@@ -1298,6 +1389,11 @@
     if (navigator.canShare && navigator.canShare({ files: [file] })) { const c = document.createElement('button'); c.className = 'hb-btn ghost'; c.type = 'button'; c.textContent = '📤 Compartir'; c.onclick = () => navigator.share({ files: [file] }).catch(() => {}); $('vj-r').appendChild(c); }
   }
   function bindMapCtl() {
+    const vc = $('hb-vc'); if (vc) vc.onclick = () => {
+      const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear));
+      if (!v.length) { toast('Hace falta al menos 1 lugar visitado con fecha'); return; }
+      videoViaje(v, mapYear ? 'de ' + mapYear : 'de este año', true);
+    };
     const sb = $('hb-sat'); if (sb) sb.onclick = () => mapBaseSet(MAP_ORD[(MAP_ORD.indexOf(mapBase) + 1) % MAP_ORD.length]);
     const yr = $('hb-yr'); if (yr) yr.onchange = () => { mapYear = yr.value; mapPinta(true); };
     const rt = $('hb-rt'); if (rt) rt.onclick = () => mapRuta(false);
