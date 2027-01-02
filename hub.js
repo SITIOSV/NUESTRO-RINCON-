@@ -1081,7 +1081,7 @@
   function lugMapa() {
     const tok = ++mapTok, host = $('hb-lb');
     host.innerHTML = (pick ? '<div class="hb-banner" id="hb-pb">📍 Toca el mapa para elegir el lugar. <button class="hb-btn ghost" id="hb-pc" type="button" style="margin:0 0 0 .5rem;padding:.2rem .7rem;color:#fff;border-color:#fff">Cancelar</button></div>' : '') +
-      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : mapCtl()) + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
+      '<button class="hb-btn ghost" id="hb-lt" type="button" aria-expanded="' + lugListOpen + '" style="margin:0 0 .6rem">' + (lugListOpen ? '▾' : '▸') + ' Lugares (' + D.lugares.length + ')</button>' + (pick ? '' : '<a class="hb-btn ghost" href="video.html" style="margin:0 0 .6rem .5rem;text-decoration:none">🎬 Crear video</a>' + mapCtl()) + '<div class="hb-map-wrap' + (lugListOpen ? '' : ' collapsed') + '" id="hb-mw"><div class="hb-list" id="hb-ll">' + D.lugares.map((l) => '<button class="hb-item' + (l.id === selLugar ? ' on' : '') + '" data-id="' + esc(l.id) + '" type="button">📍 ' + esc(l.nombre) + '<small>' + (placeDates(l).length ? fmtDate(placeDates(l)[0]) : 'sin fecha') + '</small></button>').join('') + '</div><div id="hb-map" role="application" aria-label="Mapa de lugares"></div></div><div class="hb-card" id="hb-pd" style="margin-top:.8rem;display:none"></div>';
     $('hb-lt').onclick = () => {
       lugListOpen = !lugListOpen; try { localStorage.setItem('hb_lug_list', lugListOpen ? '1' : '0'); } catch (e) {}
       $('hb-mw').classList.toggle('collapsed', !lugListOpen); $('hb-lt').setAttribute('aria-expanded', String(lugListOpen));
@@ -1156,7 +1156,6 @@
     routeLine = window.L.layerGroup([window.L.polyline(pts, { color: C[1], weight: 9, opacity: .85 }), window.L.polyline(pts, { color: C[0], weight: 5, opacity: 1, dashArray: '10 10' })]).addTo(map);
     const b = $('hb-rt'); if (b) b.classList.add('on');
   }
-  let grab = null;
   function musica() {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
     const ac = new AC(), out = ac.createGain(), dest = ac.createMediaStreamDestination ? ac.createMediaStreamDestination() : null;
@@ -1166,69 +1165,81 @@
     toca(); const id = setInterval(toca, 380);
     return { pista: dest ? dest.stream.getAudioTracks()[0] : null, parar: () => { clearInterval(id); ac.close(); } };
   }
-  function rotulo(t, sub) {
-    let d = $('vj-rot');
-    if (!t) { if (d) d.remove(); return; }
-    if (!d) { d = document.createElement('div'); d.id = 'vj-rot'; document.body.appendChild(d); }
-    d.innerHTML = '<b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span>';
-  }
-  function finGrab() { const g = grab; grab = null; rotulo(); if (g) g.fin(); }
-  /* Video real: graba la pantalla mientras corre el recorrido. Donde el navegador no deja (celulares), queda el
-     modo presentación con música y textos para usar el grabador de pantalla del teléfono. */
-  async function videoReal(v) {
-    const m = musica(), md = navigator.mediaDevices;
-    let pantalla = null, rec = null; const trozos = [];
-    if (md && md.getDisplayMedia && window.MediaRecorder) {
-      try { pantalla = await md.getDisplayMedia({ video: { frameRate: { ideal: 60 } }, audio: false, preferCurrentTab: true }); }
-      catch (e) { if (m) m.parar(); toast('No se permitió grabar la pantalla'); return; }
-    } else if (!confirm('Este celular no deja que la página grabe la pantalla. Enciende el grabador de pantalla del teléfono (con sonido del sistema) y toca Aceptar para empezar el recorrido.')) { if (m) m.parar(); return; }
-    closeModal();
-    if (pantalla) {
-      const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-      const flujo = new MediaStream(pantalla.getVideoTracks().concat(m && m.pista ? [m.pista] : []));
-      rec = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 8000000 });
-      rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
-      rec.onstop = () => {
-        pantalla.getTracks().forEach((t) => t.stop()); if (m) m.parar();
-        const ext = tipo.indexOf('mp4') >= 0 ? 'mp4' : 'webm', url = URL.createObjectURL(new Blob(trozos, { type: tipo.split(';')[0] }));
-        modal('<h3>🎥 Video grabado</h3><a class="hb-btn" id="vr-d" style="text-decoration:none;display:block;text-align:center">⬇️ Descargar video</a><button class="hb-btn ghost" id="vr-x" type="button">Cerrar</button>');
-        $('vr-d').href = url; $('vr-d').download = 'nuestro-viaje-real.' + ext; $('vr-x').onclick = closeModal;
-      };
-      rec.start(1000);
-      pantalla.getVideoTracks()[0].addEventListener('ended', () => { if (viajeOn) mapViaje(); });
-    }
-    grab = { fin: () => { if (rec) { if (rec.state !== 'inactive') rec.stop(); } else if (m) m.parar(); } };
-    rotulo('Nuestro viaje 💖', v.length + ' lugares juntos');
-    setTimeout(() => { if (grab) mapViaje(); }, 1500);
-  }
   function mapViaje() {
     const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)), b = $('hb-pl');
-    if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; finGrab(); return; }
+    if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; return; }
     if (v.length < 2) { toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
     viajeOn = true; if (b) b.textContent = '⏹ Detener'; if (!routeLine) mapRuta(); let i = 0;
-    const vivo = () => { if (!viajeOn || !map || cur !== 'lugares' || !$('hb-map')) { viajeOn = false; finGrab(); return false; } return true; };
+    const vivo = () => { if (!viajeOn || !map || cur !== 'lugares' || !$('hb-map')) { viajeOn = false; return false; } return true; };
     const ir = (id) => { const e = $(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     const luego = (ms, fn) => { viajeT = setTimeout(() => { if (vivo()) fn(); }, ms); };
     const paso = () => {
-      if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje';
-        if (grab) { rotulo('Esos son nuestros viajes ' + (mapYear ? 'de ' + mapYear : 'de este año'), '💖'); setTimeout(finGrab, 3500); } else finViaje(v);
-        return; }
+      if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje'; finViaje(v); return; }
       ir('hb-map'); const l = v[i++];
-      luego(700, () => { showPlace(l.id, true); if (grab) rotulo(l.nombre, fmtDate(placeDates(l)[0])); window.FX && FX.pagina && FX.pagina('rec');
+      luego(700, () => { showPlace(l.id, true); window.FX && FX.pagina && FX.pagina('rec');
         luego(2200, () => { ir('hb-pd'); luego(3800, paso); }); });
     };
     paso();
   }
   function finViaje(v) {
     const cual = mapYear ? 'de ' + mapYear : 'de este año';
-    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar animación</button><button class="hb-btn" id="vj-real" type="button">🎥 Grabar video real (con sonido)</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
-    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual); $('vj-real').onclick = () => videoReal(v);
+    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar animación</button><button class="hb-btn" id="vj-real" type="button">🎥 Generar video con sonido</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
+    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual); $('vj-real').onclick = () => videoViaje(v, cual, true);
+  }
+  /* Codifica el video cuadro por cuadro (WebCodecs): funciona en el teléfono, no graba la pantalla y sale limpio. */
+  function cargarMux() {
+    if (window.Mp4Muxer) return Promise.resolve();
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.min.js'; s.onload = res; s.onerror = () => { s.remove(); rej(new Error('mux')); }; document.head.appendChild(s); });
+  }
+  async function pistaMusica(seg) {
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext, sr = 48000, ac = new OC(2, Math.ceil(sr * seg), sr);
+    const N = [261.6, 329.6, 392, 523.3, 220, 261.6, 329.6, 440, 174.6, 220, 261.6, 349.2, 196, 246.9, 293.7, 392];
+    for (let k = 0, t = 0; t < seg - .4; k++, t += .38) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = N[k % N.length] * 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + 1.1); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1.15); }
+    return ac.startRendering();
+  }
+  async function codificar(cv, escenas, sigue, avance) {
+    await cargarMux();
+    const FPS = 30, seg = escenas.reduce((t, e) => t + e.s, 0), base = { width: cv.width, height: cv.height, bitrate: 5000000, framerate: FPS, avc: { format: 'avc' } };
+    let cfg = null;
+    for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42001f']) { const c = Object.assign({ codec }, base); if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } }
+    if (!cfg) throw new Error('h264');
+    let audio = null;
+    if (window.AudioEncoder && window.AudioData) {
+      for (const [codec, nombre] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) { const c = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 }; try { if ((await AudioEncoder.isConfigSupported(c)).supported) { audio = { c, nombre }; break; } } catch (e) {} }
+    }
+    const op = { target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: cv.width, height: cv.height }, fastStart: 'in-memory' };
+    if (audio) op.audio = { codec: audio.nombre, sampleRate: 48000, numberOfChannels: 2 };
+    const mux = new Mp4Muxer.Muxer(op); let falla = null;
+    const ve = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: (e) => { falla = e; } }); ve.configure(cfg);
+    let n = 0;
+    for (const es of escenas) {
+      const cuadros = Math.round(es.s * FPS);
+      for (let i = 0; i < cuadros; i++, n++) {
+        if (falla) throw falla; if (!sigue()) { ve.close(); return null; }
+        es.d(i / Math.max(1, cuadros - 1));
+        const f = new VideoFrame(cv, { timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); ve.encode(f, { keyFrame: n % 60 === 0 }); f.close();
+        while (ve.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+        if (n % 10 === 0) { avance(Math.round(n / (seg * FPS) * 100)); await new Promise((r) => setTimeout(r, 0)); }
+      }
+    }
+    await ve.flush(); ve.close(); if (falla) throw falla;
+    if (audio) {
+      const buf = await pistaMusica(n / FPS), ae = new AudioEncoder({ output: (c, m) => mux.addAudioChunk(c, m), error: (e) => { falla = e; } }); ae.configure(audio.c);
+      for (let i = 0; i < buf.length; i += 4800) {
+        const len = Math.min(4800, buf.length - i), datos = new Float32Array(len * 2); datos.set(buf.getChannelData(0).subarray(i, i + len), 0); datos.set(buf.getChannelData(1).subarray(i, i + len), len);
+        const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: len, numberOfChannels: 2, timestamp: Math.round(i / 48000 * 1e6), data: datos }); ae.encode(ad); ad.close();
+      }
+      await ae.flush(); ae.close(); if (falla) throw falla;
+    }
+    mux.finalize();
+    return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), audio: !!audio };
   }
   /* Video del recorrido: se dibuja en un lienzo y se graba en el propio dispositivo. */
-  async function videoViaje(v, cual) {
+  async function videoViaje(v, cual, conSonido) {
     const W0 = 720, H0 = 1280;
     const tipo = window.MediaRecorder && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-    if (!tipo || !HTMLCanvasElement.prototype.captureStream) { toast('Este navegador no permite crear videos. Prueba con Chrome.'); return; }
+    const rapido = conSonido && window.VideoEncoder && window.VideoFrame;
+    if (!rapido && (!tipo || !HTMLCanvasElement.prototype.captureStream)) { toast('Este navegador no permite crear videos. Prueba con Chrome.'); return; }
     modal('<h3>🎬 Tu video</h3><p class="hb-small" id="vj-e">Preparando fotos y mapas… no salgas de esta pantalla.</p><canvas id="vj-c" width="720" height="1280" style="display:block;margin:0 auto;height:45vh;max-width:100%;border-radius:12px;background:#17080f"></canvas><div id="vj-r"></div><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
     let cancelado = false; const cv = $('vj-c'), g = cv.getContext('2d');
     $('vj-x').onclick = () => { cancelado = true; closeModal(); };
@@ -1245,30 +1256,42 @@
     const texto = (t, y, tam, color) => { g.textAlign = 'center'; g.fillStyle = color || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 80) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 60)); };
     const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
     const escenas = [{ s: 2.5, d: () => { fondo(); texto('Nuestro viaje', 580, 72, '#f6d78b'); texto('💖', 700, 80); } }];
+    let previo = null;
     for (let k = 0; k < v.length; k++) {
       if (!sigue()) return;
       $('vj-e').textContent = 'Preparando lugar ' + (k + 1) + ' de ' + v.length + '…';
-      const l = v[k], f = placeDates(l)[0], m = await mapa(l);
+      const l = v[k], f = placeDates(l)[0], m = await mapa(l), antes = previo; previo = m;
       const fs = (await Promise.all(photos().filter((p) => p.lugar_id === l.id).slice(0, 3).map(foto))).filter(Boolean);
       const rotulo = () => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 1010, W0, 270); texto(l.nombre, 1080, 44); texto(fmtDate(f), 1210, 30, '#f6d78b'); };
-      escenas.push({ s: 2.5, d: (a) => { const e = 1 + a * .25; g.drawImage(m, (W0 - W0 * e) / 2, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, 28); } });
+      escenas.push({ s: 2.5, d: (a) => { const e = 1 + a * .25, t = conSonido && antes ? Math.min(1, a / .35) : 1, corre = (1 - t * t * (3 - 2 * t)) * W0; if (corre > 0) g.drawImage(antes, corre - W0, 0); g.drawImage(m, (W0 - W0 * e) / 2 + corre, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, H0 - 10); } });
       fs.forEach((im) => escenas.push({ s: 2.2, d: (a) => { fondo(); const e = Math.min(680 / im.width, 920 / im.height) * (1 + a * .05), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 520 - h / 2, w, h); g.globalAlpha = 1; rotulo(); } }));
     }
     escenas.push({ s: 3.5, d: () => { fondo(); texto('Esos son nuestros viajes ' + cual, 560, 56, '#f6d78b'); texto('💖', 820, 90); } });
     if (!sigue()) return;
     $('vj-e').textContent = 'Grabando el video… no salgas de esta pantalla.';
     escenas[0].d(0);
-    const trozos = [], rec = new MediaRecorder(cv.captureStream(30), { mimeType: tipo, videoBitsPerSecond: 4000000 });
+    if (rapido) {
+      try {
+        const r = await codificar(cv, escenas, sigue, (p) => { $('vj-e').textContent = 'Creando el video… ' + p + ' %'; });
+        if (!r || !sigue()) return;
+        entregar(r.blob, 'mp4', r.audio ? '¡Listo! Video con sonido.' : '¡Listo! Este teléfono no permite agregar sonido; el video va sin audio.'); return;
+      } catch (e) { console.warn(e); if (!tipo) { $('vj-e').textContent = 'Este teléfono no pudo crear el video.'; return; } }
+    }
+    const flujo = cv.captureStream(30), m = conSonido ? musica() : null; if (m && m.pista) flujo.addTrack(m.pista);
+    const trozos = [], rec = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 4000000 });
     rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
     const fin = new Promise((res) => { rec.onstop = res; }); rec.start();
     for (const es of escenas) {
       const t0 = performance.now(); let a = 0;
       while (a < 1 && sigue()) { a = Math.min(1, (performance.now() - t0) / (es.s * 1000)); es.d(a); await new Promise((r) => setTimeout(r, 33)); }
     }
-    rec.stop(); await fin;
+    rec.stop(); await fin; if (m) m.parar();
     if (!sigue()) return;
-    const ext = tipo.indexOf('mp4') >= 0 ? 'mp4' : 'webm', blob = new Blob(trozos, { type: tipo.split(';')[0] }), nombre = 'nuestro-viaje.' + ext;
-    $('vj-e').textContent = '¡Listo! Ya puedes guardar tu video.';
+    entregar(new Blob(trozos, { type: tipo.split(';')[0] }), tipo.indexOf('mp4') >= 0 ? 'mp4' : 'webm', '¡Listo! Ya puedes guardar tu video.');
+  }
+  function entregar(blob, ext, aviso) {
+    const nombre = 'nuestro-viaje.' + ext;
+    $('vj-e').textContent = aviso;
     $('vj-r').innerHTML = '<a class="hb-btn" id="vj-d" style="text-decoration:none;display:block;text-align:center">⬇️ Descargar video</a>';
     $('vj-d').href = URL.createObjectURL(blob); $('vj-d').download = nombre;
     const file = new File([blob], nombre, { type: blob.type });
