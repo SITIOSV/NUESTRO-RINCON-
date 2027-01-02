@@ -16,6 +16,11 @@ service cloud.firestore {
       allow get: if true;
       allow list, write: if false;
     }
+    // Adviento: cada ventana trae su fecha de apertura (campo desde); antes de esa hora no se puede leer.
+    match /adviento/{n} {
+      allow get: if resource.data.desde <= request.time;
+      allow list, write: if false;
+    }
     // Visto: la web solo puede AGREGAR una marca de hora a una carta ya disponible. No se puede leer, cambiar ni borrar.
     match /lecturas/{fecha}/vistas/{id} {
       allow create: if yaLlego(fecha)

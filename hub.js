@@ -25,7 +25,10 @@
   const dim = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   const pl = (n, a, b) => n + ' ' + (n === 1 ? a : b);
   function fmtDate(s) { const p = String(s || '').split('-').map(Number); return p.length === 3 && p[0] ? p[2] + ' de ' + MES[p[1] - 1] + ' de ' + p[0] : ''; }
-  function nowSV() { return new Date(Date.now() + TZ_OFF); }                    // getters UTC = hora local de El Salvador
+  /* v17 · SIMULACIÓN (solo la crea el panel admin en este dispositivo; caduca a las 6 h). Cambia la fecha/hora que ve la web. */
+  let SIM = null; try { const j = JSON.parse(localStorage.getItem('hub_sim') || 'null'); if (j && /^\d{4}-\d{2}-\d{2}$/.test(j.f || '') && Date.now() - (j.t || 0) < 6 * 3600 * 1000) SIM = j; else if (j) localStorage.removeItem('hub_sim'); } catch (e) {}
+  function nowSV() { if (SIM) { const p = SIM.f.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2], SIM.h == null ? 12 : Number(SIM.h), 0)); } return new Date(Date.now() + TZ_OFF); }
+  function withSim(f, h, fn) { const old = SIM; SIM = f ? { f, h } : null; try { return fn(); } finally { SIM = old; } }                    // getters UTC = hora local de El Salvador
   function todayStr() { const d = nowSV(); return ymd(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
@@ -117,6 +120,7 @@
   }
   async function api(method, params, body, opt) {
     const act = (body && body.action) || (params && params.action) || '';
+    if (SIM && method === 'POST' && (act === 'carta_leida' || act === 'responder')) return { ok: true, simulado: true };   // en simulación no se marca nada como leído/respondido
     if (FS) {
       try {
         if (method === 'GET' && act === 'cartas_dias') { const j = await fbCartasDias(); if (j) return j; }
@@ -137,7 +141,7 @@
     } finally { if (wantBusy && window.HBusy) window.HBusy.off(); }
   }
   /* ---- Cola de copia a Firebase: tras guardar, la copia va por detrás. Una pastillita arriba muestra cómo va; al tocarla se ve la lista. ---- */
-  const SIN_COPIA = { fb_copiar: 1, fb_sync: 1, fb_estado: 1, carta_leida: 1, responder: 1, push_registrar: 1, push_quitar: 1, disp_canjear: 1, disp_vincular: 1, disp_revocar: 1, disp_listar: 1, admin_entrar: 1, notif_prueba: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, backup_exportar: 1, pend_nota: 1, pend_foto: 1 };
+  const SIN_COPIA = { fin_guardar: 1, fin_leer: 1, fb_copiar: 1, fb_sync: 1, fb_estado: 1, carta_leida: 1, responder: 1, push_registrar: 1, push_quitar: 1, disp_canjear: 1, disp_vincular: 1, disp_revocar: 1, disp_listar: 1, admin_entrar: 1, notif_prueba: 1, correo_prueba: 1, carta_correo_prueba: 1, correo_set: 1, backup_exportar: 1, pend_nota: 1, pend_foto: 1 };
   const SQ_TXT = { fav: 'Favorito', meta_toggle: 'Meta', meta_guardar: 'Meta', meta_borrar: 'Meta', capsula_crear: 'Cápsula', capsula_borrar: 'Cápsula', cancion_guardar: 'Canción', cancion_borrar: 'Canción', lugar_guardar: 'Lugar', lugar_borrar: 'Lugar', foto_guardar: 'Foto', foto_subir: 'Foto', foto_borrar: 'Foto', categoria_agregar: 'Categoría', fecha_guardar: 'Fecha', fecha_borrar: 'Fecha', config_guardar: 'Ajustes', carta_guardar: 'Carta', cartas_importar: 'Cartas importadas', carta_bloqueo: 'Bloqueo de carta', adviento_guardar: 'Adviento', pend_aprobar: 'Aprobación', pend_rechazar: 'Rechazo', sorpresa_set: 'Sorpresa 12/12', aniv_guardar: 'Aniversario', acceso_set: 'Acceso', push_guardar: 'Avisos', notif_guardar: 'Avisos', backup_restaurar: 'Respaldo restaurado' };
   const SQ = []; let sqCur = null, sqT = 0, sqHide = 0, sqId = 0, sqOpen = false;
   const sqNombre = (a) => Array.from(new Set(a.map((x) => SQ_TXT[x] || x))).join(', ');
@@ -212,7 +216,7 @@
   const F = { desde: '', hasta: '', lugar: '', cat: '', fav: false };
   let fotosTab = 'album', lugaresTab = 'cal', selLugar = '', pick = null, map = null, markers = {}, selMk = null, tick = null;
   let lugListOpen = (() => { try { return localStorage.getItem('hb_lug_list') !== '0'; } catch (e) { return true; } })();
-  if (PAGE === 'fotos') { if (P.get('tab') === 'cal' || P.get('tab') === 'album') fotosTab = P.get('tab'); if (P.get('lugar')) F.lugar = P.get('lugar'); }
+  if (PAGE === 'fotos') { if (P.get('tab') === 'cal' || P.get('tab') === 'album') fotosTab = P.get('tab'); if (P.get('lugar')) F.lugar = P.get('lugar'); if (P.get('desde')) F.desde = P.get('desde'); if (P.get('hasta')) F.hasta = P.get('hasta'); }
   if (PAGE === 'lugares') { if (P.get('tab') === 'cal' || P.get('tab') === 'mapa') lugaresTab = P.get('tab'); if (P.get('lugar')) selLugar = P.get('lugar'); }
   const view = () => $('hb-view');
 
@@ -353,7 +357,7 @@
   const pageUrl = (n) => (pageById(n) || PAGES[0])[1];
   function navItem(p) {
     const cur = p[0] === PAGE;
-    return '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (cur ? 'cur' : '') + '"' + (cur ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + p[2] + '</span>' + p[3] + '</a>';
+    return '<a href="' + p[1] + '" class="' + (p[4] ? 'adm-only ' : '') + (cur ? 'cur' : '') + '"' + (cur ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + p[2] + '</span>' + p[3] + nbHtml(p[0]) + '</a>';
   }
   function buildNav() {
     const groups = NAV_GROUPS.map(([label, ids]) => {
@@ -401,7 +405,7 @@
   function goto(name) {
     if (name === cur) { render(); return; }
     let qs = '';
-    if (name === 'fotos') qs = '?' + new URLSearchParams({ lugar: F.lugar || '', tab: fotosTab });
+    if (name === 'fotos') qs = '?' + new URLSearchParams({ lugar: F.lugar || '', tab: fotosTab, desde: F.desde || '', hasta: F.hasta || '' });
     else if (name === 'lugares') qs = '?' + new URLSearchParams({ lugar: selLugar || '', tab: lugaresTab });
     location.href = pageUrl(name) + qs;
   }
@@ -412,6 +416,7 @@
     const v = view(); v.innerHTML = '<div class="hb-wrap" id="hb-w"></div>';
     if (s && s[5] && !FN()[s[5]]) w0Off(); else ({ home: vHome, lugares: vLugares, fotos: vFotos, fechas: vFechas, cartas: vCartas, linea: vLinea, favoritos: vFavoritos, metas: vMetas, capsulas: vCapsulas, musica: vMusica, retro: vRetro, pend: vPend, admin: vAdmin, adviento: vAdviento, resumen: vResumen })[cur]();
     v.scrollTop = 0;
+    marcarVisita(cur);
   }
   const W = () => $('hb-w');
   function w0Off() { W().innerHTML = emptyHtml('🌙', 'Esta sección está descansando', 'Por ahora no está disponible. Vuelve pronto.'); }
@@ -458,20 +463,21 @@
     };
     const dateLabel = (() => {
       let s;
-      try { s = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/El_Salvador' }).format(new Date()); }
+      try { s = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/El_Salvador' }).format(new Date(nowSV().getTime() - TZ_OFF)); }
       catch (e) { s = fmtDate(todayStr()); }
       return s.charAt(0).toUpperCase() + s.slice(1);
     })();
     const hayCarta = dispCartas().some((x) => x.fecha === hoyCartas());
-    const feed = HOME_ORDER.filter((k) => k !== 'juntos').map((k) => (cards[k] ? cards[k]() : '')).filter(Boolean).join('');
+    const feed = (semanaCard() + HOME_ORDER.filter((k) => k !== 'juntos').map((k) => (cards[k] ? cards[k]() : '')).filter(Boolean).join(''));
     const hints = { cartas: 'Una para cada día', fotos: 'Nuestros momentos', lugares: 'Donde hemos estado', regalo: 'La sorpresa y el calendario' };
-    const quick = ['cartas', 'fotos', 'lugares', 'regalo'].map(pageById).filter((p) => p && featOn(p) && (!p[4] || admin)).map((p) => '<a class="home-quick-item" href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span><b>' + p[3] + '</b><small>' + (hints[p[0]] || '') + '</small></a>').join('');
+    const quick = ['cartas', 'fotos', 'lugares', 'regalo'].map(pageById).filter((p) => p && featOn(p) && (!p[4] || admin)).map((p) => '<a class="home-quick-item" href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span><b>' + p[3] + '</b><small>' + (hints[p[0]] || '') + '</small>' + nbHtml(p[0]) + '</a>').join('');
     const groups = NAV_GROUPS.filter(([label]) => label !== 'Administración').map(([label, ids]) => {
       const items = ids.map(pageById).filter((p) => p && p[0] !== 'home' && featOn(p) && (!p[4] || admin));
-      return items.length ? '<div class="home-group"><b>' + label + '</b><div class="home-group-links">' + items.map((p) => '<a href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span> ' + p[3] + '</a>').join('') + '</div></div>' : '';
+      return items.length ? '<div class="home-group"><b>' + label + '</b><div class="home-group-links">' + items.map((p) => '<a href="' + p[1] + '"><span aria-hidden="true">' + p[2] + '</span> ' + p[3] + nbHtml(p[0]) + '</a>').join('') + '</div></div>' : '';
     }).join('');
     w.innerHTML = (offline && !loaded ? '<p class="hb-small hb-mb-1">Sin conexión · mostrando lo último guardado.</p>' : '') +
-      '<section class="home-hero" aria-labelledby="home-greeting"><p class="home-kicker">Nuestro rincón</p><h2 class="home-greeting" id="home-greeting">Hola, mi amor</h2><p class="home-date">' + dateLabel + '</p>' + (FN().contador ? '<div id="hb-juntos" class="home-counter"></div>' : '<p class="home-date">Un lugar para guardar lo nuestro.</p>') + '<div class="home-actions">' + (hayCarta ? '<button class="hb-btn" data-act="carta" type="button">💌 Leer la carta de hoy</button>' : '<a class="hb-btn" href="cartas.html">💌 Ver cartas</a>') + '<a class="hb-btn ghost" href="regalo.html">🎁 Abrir el regalo</a></div></section>' +
+      '<section class="home-hero" aria-labelledby="home-greeting"><p class="home-kicker">' + MESES_D[Number(todayStr().slice(5, 7)) - 1][1] + ' ' + MESES_D[Number(todayStr().slice(5, 7)) - 1][0] + ' · Nuestro rincón</p><h2 class="home-greeting" id="home-greeting">Hola, mi amor</h2><p class="home-date">' + dateLabel + '</p><p class="home-week">' + semanaTxt() + '</p>' + (FN().contador ? '<div id="hb-juntos" class="home-counter"></div>' : '<p class="home-date">Un lugar para guardar lo nuestro.</p>') + '<div class="home-actions">' + (hayCarta ? '<button class="hb-btn" data-act="carta" type="button">💌 Leer la carta de hoy</button>' : '<a class="hb-btn" href="cartas.html">💌 Ver cartas</a>') + '<a class="hb-btn ghost" href="regalo.html">🎁 Abrir el regalo</a></div></section>' +
+      hoyStrip() +
       (quick ? '<nav class="home-quick" aria-label="Accesos rápidos">' + quick + '</nav>' : '') +
       (feed ? '<div class="home-section"><h3>Lo de hoy</h3></div><div class="home-feed">' + feed + '</div>' : '') +
       recuerdoCard() +
@@ -626,7 +632,7 @@
   async function loadCartas() {
     try { const j = await api('GET', { action: 'cartas_dias' }); if (j && j.ok === true && Array.isArray(j.disponibles)) { CD = Object.assign({}, j, { ok: true }); try { localStorage.setItem('hub_cartas_idx', JSON.stringify(j)); } catch (e) {} } } catch (e) {}
   }
-  const hoyCartas = () => (CD.ok && CD.hoy ? CD.hoy : todayStr());
+  const hoyCartas = () => (SIM ? todayStr() : (CD.ok && CD.hoy ? CD.hoy : todayStr()));
   const dispCartas = () => CD.disponibles.filter((x) => x.fecha <= hoyCartas()).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const daysBetween = (a, b) => { const p = a.split('-').map(Number), q = b.split('-').map(Number); return Math.round((Date.UTC(q[0], q[1] - 1, q[2]) - Date.UTC(p[0], p[1] - 1, p[2])) / 86400000); };
   const cartaCache = () => { try { return JSON.parse(localStorage.getItem('hub_cartas') || '{}'); } catch (e) { return {}; } };
@@ -685,8 +691,9 @@
     const list = dispCartas(), i = list.findIndex((x) => x.fecha === c.fecha), fav = D.favoritos_cartas.includes(c.fecha);
     L.innerHTML = (first ? '<div class="lenv"><span>💌</span><p>Tu carta de hoy</p></div>' : '') + '<div class="lpaper' + (first ? ' first' : '') + '"><button class="hb-ib lx" id="l-x" type="button" aria-label="Cerrar">✕</button><div class="ld">' + fmtDate(c.fecha) + '</div><h3 class="lt">' + esc(c.titulo || 'Para ti') + '</h3><div class="lb">' + String(c.texto).split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>' +
       '<div class="vrow"><button class="hb-btn" id="l-fav" type="button">' + (fav ? '♥ Favorita' : '♡ Favorita') + '</button><button class="hb-btn ghost" id="l-prev" type="button"' + (i > 0 ? '' : ' disabled') + '>‹ Anterior</button><button class="hb-btn ghost" id="l-next" type="button"' + (i >= 0 && i < list.length - 1 ? '' : ' disabled') + '>Siguiente ›</button><button class="hb-btn ghost hb-adm" id="l-ed" type="button">✎ Editar</button></div></div>';
-    L.classList.add('on'); L.setAttribute('aria-hidden', 'false'); L.scrollTop = 0; window.FX && FX.open();
+    L.classList.add('on'); L.setAttribute('aria-hidden', 'false'); L.scrollTop = 0; window.FX && (first && FX.sobre ? FX.sobre() : FX.open());
     if (c.fecha >= '2026-11-11' && c.fecha <= '2026-12-12') { const rw = document.createElement('div'); rw.className = 'vrow'; rw.innerHTML = '<a class="hb-btn ghost" style="text-decoration:none" href="regalo.html">🎁 También está en el calendario del regalo</a>'; const pp = L.querySelector('.lpaper'); if (pp) pp.appendChild(rw); }
+    if (photos().some((x) => x.fecha === c.fecha)) { const rw3 = document.createElement('div'); rw3.className = 'vrow'; rw3.innerHTML = '<button class="hb-btn ghost" id="l-fd" type="button">🖼️ Fotos de ese día</button>'; const pp3 = L.querySelector('.lpaper'); if (pp3) pp3.appendChild(rw3); $('l-fd').onclick = () => { closeCarta(); Object.assign(F, { desde: c.fecha, hasta: c.fecha, cat: '', fav: false, lugar: '' }); fotosTab = 'album'; goto('fotos'); }; }
     if (FN().respuestas) { const rw2 = document.createElement('div'); rw2.className = 'vrow'; rw2.innerHTML = '<button class="hb-btn" id="l-rs" type="button">💬 Responderte</button>'; const pp2 = L.querySelector('.lpaper'); if (pp2) pp2.appendChild(rw2); $('l-rs').onclick = () => responderModal('carta', c.fecha); }
     $('l-x').onclick = closeCarta; $('l-fav').onclick = () => toggleFavCarta(c);
     if (i > 0) $('l-prev').onclick = () => openCarta(list[i - 1].fecha);
@@ -919,10 +926,11 @@
     $('hb-viewer').innerHTML = '<div class="vtop"><span class="hb-small">' + (vIdx + 1) + ' / ' + vList.length + '</span><button class="hb-ib" id="v-x" type="button" aria-label="Cerrar">✕</button></div>' +
       '<div class="vimg" id="v-img"><img alt="' + esc(p.nota || 'Foto') + '" src="' + src(p.archivo) + '"></div>' +
       '<div class="vinfo"><div>' + (p.fecha ? '<span class="hb-chip">📅 ' + fmtDate(p.fecha) + '</span>' : '') + (l ? '<span class="hb-chip">📍 ' + esc(l.nombre) + '</span>' : '<span class="hb-chip">sin lugar</span>') + p.categorias.map((c) => '<span class="hb-chip">' + esc(c) + '</span>').join('') + '</div>' + (p.nota ? '<p style="margin-top:.4rem">' + esc(p.nota) + '</p>' : '') +
-      '<div class="vrow"><button class="hb-btn" id="v-fav" type="button">' + (fav ? '♥ Quitar' : '♡ Favorita') + '</button>' + (l ? '<button class="hb-btn ghost" id="v-lug" type="button">📍 Ver el lugar</button><button class="hb-btn ghost" id="v-lf" type="button">🖼️ Fotos de este lugar</button>' : '') + '<button class="hb-btn ghost hb-adm" id="v-ed" type="button">✎ Editar</button></div></div>';
+      '<div class="vrow"><button class="hb-btn" id="v-fav" type="button">' + (fav ? '♥ Quitar' : '♡ Favorita') + '</button>' + (p.fecha && dispCartas().some((x) => x.fecha === p.fecha) ? '<button class="hb-btn ghost" id="v-cd" type="button">💌 Carta de ese día</button>' : '') + (l ? '<button class="hb-btn ghost" id="v-lug" type="button">📍 Ver el lugar</button><button class="hb-btn ghost" id="v-lf" type="button">🖼️ Fotos de este lugar</button>' : '') + '<button class="hb-btn ghost hb-adm" id="v-ed" type="button">✎ Editar</button></div></div>';
     $('v-x').onclick = closeViewer;
     $('v-fav').onclick = () => toggleFav(p.archivo);
     if (l) { $('v-lug').onclick = () => { closeViewer(); selLugar = l.id; lugaresTab = 'mapa'; goto('lugares'); }; $('v-lf').onclick = () => { closeViewer(); Object.assign(F, { desde: '', hasta: '', cat: '', fav: false, lugar: l.id }); fotosTab = 'album'; goto('fotos'); }; }
+    if ($('v-cd')) $('v-cd').onclick = () => { closeViewer(); openCarta(p.fecha); };
     $('v-ed').onclick = () => editFoto(p);
     const img = $('v-img'); let t0 = null;
     img.querySelector('img').addEventListener('dblclick', (e) => e.currentTarget.classList.toggle('z'));
@@ -1276,7 +1284,7 @@
   const skelHtml = () => '<div class="hb-skel"></div><div class="hb-skel s2"></div><div class="hb-skel s3"></div>';
 
   /* ---- Apariencia (se guarda solo en este dispositivo) ---- */
-  const PREF0 = { tema: '', intro: 'auto', fuente: 100, anim: true, vib: true, sonido: true, alto: false };
+  const PREF0 = { tema: '', intro: 'auto', fuente: 100, anim: true, vib: true, sonido: true, alto: false, ambiente: false, noche: true, dis: 'auto' };
   function prefs() { try { return Object.assign({}, PREF0, JSON.parse(localStorage.getItem('hub_pref') || '{}')); } catch (e) { return Object.assign({}, PREF0); } }
   function setPref(k, v) { const p = prefs(); p[k] = v; try { localStorage.setItem('hub_pref', JSON.stringify(p)); } catch (e) {} applyLook(); }
   function temaAuto() {
@@ -1288,11 +1296,21 @@
   }
   const TEMAS = [['auto', 'Automático (según la fecha)'], ['clasico', 'Clásico'], ['navidad', 'Navidad 🎄'], ['sanvalentin', 'San Valentín 💘'], ['doce', 'Doce de diciembre 🎁'], ['rosa', 'Rosa 🌸'], ['lavanda', 'Lavanda 💜'], ['medianoche', 'Medianoche 🌙'], ['atardecer', 'Atardecer 🌅'], ['esmeralda', 'Esmeralda 🍀'], ['oceano', 'Océano 🌊']];
   const TEMA_FX = { navidad: '❄', sanvalentin: '♥', rosa: '✿', lavanda: '✦', medianoche: '★', atardecer: '✧', esmeralda: '❀', oceano: '○' };
-  const INTROS = [['auto', 'Cambia cada día'], ['calendario', 'Calendario en perspectiva'], ['sobre', 'Sobre que se abre'], ['cortina', 'Cortina de teatro'], ['constelacion', 'Constelación de corazón'], ['faro', 'Faro de luz'], ['lluvia', 'Lluvia de cartas']];
+  const INTROS = [['auto', 'Cambia cada día'], ['calendario', 'Calendario en perspectiva'], ['sobre', 'Sobre que se abre'], ['cortina', 'Cortina de teatro'], ['constelacion', 'Constelación de corazón'], ['faro', 'Faro de luz'], ['lluvia', 'Lluvia de cartas'], ['cajamusica', 'Caja de música'], ['globo', 'Globo de nieve'], ['polaroid', 'Polaroid'], ['latido', 'Latido']];
   function temaActual() { const p = prefs(); let t = FN().temas ? (p.tema || (D && D.tema) || 'auto') : 'clasico'; if (t === 'auto') t = temaAuto(); return t; }
+  function esNoche() { let h = 12; if (SIM) { h = nowSV().getUTCHours(); return h >= 21 || h < 5; } try { h = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/El_Salvador' }).format(new Date())); } catch (e) { h = new Date().getHours(); } return h >= 21 || h < 5; }
+  /* v17 · 15 diseños: rota cada semana (lunes a domingo). Preferencia 'dis': auto · 0 (original) · 1 a 15 */
+  const DIS = [["Vino y oro", "r", "2", "1", "c", "serif"], ["Rosa algodón", "p", "2", "1", "c", "round"], ["Bosque", "s", "4", "2", "l", "serif"], ["Océano", "r", "s", "1", "b", "sans"], ["Atardecer", "g", "l", "1", "l", "script"], ["Lavanda", "p", "4", "m", "m", "round"], ["Neón medianoche", "n", "2", "2", "c", "mono"], ["Café", "f", "l", "1", "m", "serif"], ["Menta", "r", "4", "2", "b", "sans"], ["Cereza", "s", "2", "1", "l", "serif"], ["Cielo", "g", "s", "m", "c", "round"], ["Miel", "f", "2", "2", "b", "script"], ["Uva", "g", "l", "1", "c", "serif"], ["Grafito rosa", "f", "4", "2", "m", "sans"], ["Aurora", "g", "2", "m", "b", "round"]];
+  function disSemana() { const d = (x) => { const p = x.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000; }; const idx = Math.floor((d(todayStr()) - d('2026-12-28')) / 7); return ((((idx + 1) % 15) + 15) % 15) + 1; }
+  function disActual() { const v = prefs().dis; if (v === undefined || v === 'auto' || v === '') return disSemana(); return Math.max(0, Math.min(15, Number(v) || 0)); }
   function applyLook() {
-    const p = prefs(), h = document.documentElement, t = temaActual();
-    window.HB_FX_OFF = !FN().feedback; h.dataset.tema = t; h.style.fontSize = Math.max(85, Math.min(140, Number(p.fuente) || 100)) + '%';
+    const p = prefs(), h = document.documentElement; let t = temaActual();
+    if (p.noche !== false && FN().temas && disActual() <= 1 && (p.tema || (D && D.tema) || 'auto') === 'auto' && esNoche() && TEMAS.some((x) => x[0] === 'medianoche')) t = 'medianoche';
+    const night = t === 'medianoche' && p.noche !== false && esNoche() && (p.tema || (D && D.tema) || 'auto') === 'auto';
+    { const dv = disActual(), dd = DIS[dv - 1], fiesta = ['navidad', 'sanvalentin', 'doce'].indexOf(t) >= 0, auto = (p.tema || (D && D.tema) || 'auto') === 'auto';
+      if (dv && dd) { h.dataset.dis = dv; h.dataset.dc = dd[1]; h.dataset.dq = dd[2]; h.dataset.df = dd[3]; h.dataset.dh = dd[4]; h.dataset.dt = dd[5]; if (auto && !fiesta && !night) h.dataset.dpal = '1'; else delete h.dataset.dpal; }
+      else ['dis', 'dc', 'dq', 'df', 'dh', 'dt', 'dpal'].forEach((k) => delete h.dataset[k]); }
+    window.HB_FX_OFF = !FN().feedback; h.dataset.tema = t; aplicarMes(h); h.style.fontSize = Math.max(85, Math.min(140, Number(p.fuente) || 100)) + '%';
     h.classList.toggle('no-anim', !p.anim || RM); h.classList.toggle('alto', !!p.alto);
     document.body.classList.toggle('hb-bar', !!FN().barra);
     let fx = $('hb-fx'); const quiere = p.anim && !RM && !!TEMA_FX[t];
@@ -1303,7 +1321,7 @@
   function buildTabbar() {
     let b = $('hb-tabbar'); if (!b) { b = document.createElement('nav'); b.id = 'hb-tabbar'; b.setAttribute('aria-label', 'Acceso rápido'); document.body.appendChild(b); }
     const t = [['home', 'index.html', '🏠', 'Inicio'], ['cartas', 'cartas.html', '✉️', 'Cartas'], ['fotos', 'fotos.html', '🖼️', 'Fotos'], ['lugares', 'lugares.html', '📍', 'Lugares']];
-    b.innerHTML = t.map((x) => '<a href="' + x[1] + '"' + (x[0] === PAGE ? ' class="cur" aria-current="page"' : '') + '><span aria-hidden="true">' + x[2] + '</span>' + x[3] + '</a>').join('') + '<button type="button" id="hb-tb-more" aria-controls="hb-nav" aria-expanded="false" aria-label="Más secciones"><span aria-hidden="true">☰</span>Más</button>';
+    b.innerHTML = t.map((x) => '<a href="' + x[1] + '"' + (x[0] === PAGE ? ' class="cur" aria-current="page"' : '') + '><span aria-hidden="true">' + x[2] + '</span>' + x[3] + nbHtml(x[0]) + '</a>').join('') + '<button type="button" id="hb-tb-more" aria-controls="hb-nav" aria-expanded="false" aria-label="Más secciones"><span aria-hidden="true">☰</span>Más' + (nbOtros(t.map((x) => x[0])) ? '<em class="nb dot"></em>' : '') + '</button>';
     $('hb-tb-more').onclick = () => toggleNav(true);
   }
 
@@ -1311,7 +1329,7 @@
   function showPaper(c) {
     const L = $('hb-letter');
     L.innerHTML = '<div class="lpaper"><button class="hb-ib lx" id="l-x" type="button" aria-label="Cerrar">✕</button><div class="ld">' + esc(c.fecha || '') + '</div><h3 class="lt">' + esc(c.titulo || 'Para ti') + '</h3><div class="lb">' + String(c.texto || '').split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>' + (c.pie ? '<p class="hb-small" style="text-align:center">' + esc(c.pie) + '</p>' : '') + (c.admin ? '<div class="vrow"><button class="hb-btn ghost hb-adm" id="l-ed" type="button">✎ Editar</button></div>' : '') + '</div>';
-    L.classList.add('on'); L.setAttribute('aria-hidden', 'false'); L.scrollTop = 0; buzz(18);
+    L.classList.add('on'); L.setAttribute('aria-hidden', 'false'); L.scrollTop = 0; buzz(18); window.FX && FX.capsula && FX.capsula();
     $('l-x').onclick = closeCarta; if ($('l-ed') && c.admin) $('l-ed').onclick = () => { closeCarta(); c.admin(); };
   }
   async function openAniv(n) {
@@ -1449,19 +1467,21 @@
   /* Preferencias de ESTE dispositivo: las usan la ventana «Apariencia» del menú y Ajustes → Este dispositivo. */
   function prefsHtml() {
     const p = prefs(), f = FN(), sw = (k, t, on, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" data-p="' + k + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
-    return (f.temas ? '<label>Tema<select class="hb-in" data-pt><option value="">Como lo puso el administrador</option>' + TEMAS.map((t) => '<option value="' + t[0] + '"' + (p.tema === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' : '') +
+    return '<label>Diseño de la web<select class="hb-in" data-pd><option value="auto"' + (!p.dis || p.dis === 'auto' ? ' selected' : '') + '>Cambia cada semana (ahora: ' + DIS[disSemana() - 1][0] + ')</option><option value="0"' + (String(p.dis) === '0' ? ' selected' : '') + '>Original (sin cambios)</option>' + DIS.map((x, i) => '<option value="' + (i + 1) + '"' + (String(p.dis) === String(i + 1) ? ' selected' : '') + '>' + (i + 1) + ' · ' + x[0] + '</option>').join('') + '</select></label>' +
+      (f.temas ? '<label>Tema<select class="hb-in" data-pt><option value="">Como lo puso el administrador</option>' + TEMAS.map((t) => '<option value="' + t[0] + '"' + (p.tema === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label>' : '') +
       '<label>Animación de entrada<select class="hb-in" data-pi>' + INTROS.map((t) => '<option value="' + t[0] + '"' + ((p.intro || 'auto') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select></label><button class="hb-btn ghost" data-pv type="button">▶ Ver la animación ahora</button>' +
       '<label>Tamaño de letra: <b data-pfv>' + p.fuente + '%</b><input data-pf type="range" min="90" max="140" step="5" value="' + p.fuente + '"></label>' +
-      sw('anim', 'Animaciones', p.anim) + sw('sonido', 'Sonidos suaves', p.sonido !== false) + sw('vib', 'Vibración suave al tocar', p.vib, navigator.vibrate ? '' : 'no disponible en este teléfono') + sw('alto', 'Lectura con más contraste', p.alto);
+      sw('anim', 'Animaciones', p.anim) + sw('sonido', 'Sonidos suaves', p.sonido !== false) + sw('vib', 'Vibración suave al tocar', p.vib, navigator.vibrate ? '' : 'no disponible en este teléfono') + sw('noche', 'Modo noche automático (de 9 pm a 5 am)', p.noche !== false) + sw('ambiente', 'Música ambiente suave (cartas y fotos)', p.ambiente) + sw('alto', 'Lectura con más contraste', p.alto);
   }
   function prefsBind(root, redo) {
     const t = root.querySelector('[data-pt]'), f = root.querySelector('[data-pf]');
     if (t) t.onchange = () => setPref('tema', t.value);
+    const pd = root.querySelector('[data-pd]'); if (pd) pd.onchange = () => { setPref('dis', pd.value); redo(); };
     const pi = root.querySelector('[data-pi]'), pv = root.querySelector('[data-pv]');
     if (pi) pi.onchange = () => setPref('intro', pi.value);
     if (pv) pv.onclick = () => { location.href = 'index.html?intro=1'; };
     f.oninput = () => { root.querySelector('[data-pfv]').textContent = f.value + '%'; setPref('fuente', Number(f.value)); };
-    root.querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, b.dataset.p === 'sonido' ? prefs().sonido === false : !prefs()[b.dataset.p]); redo(); }));
+    root.querySelectorAll('.sw[data-p]').forEach((b) => b.addEventListener('click', () => { setPref(b.dataset.p, (b.dataset.p === 'sonido' || b.dataset.p === 'noche') ? prefs()[b.dataset.p] === false : !prefs()[b.dataset.p]); redo(); }));
   }
   function aparienciaPanel() {
     modal('<h3>🎨 Apariencia</h3><p class="hb-small">Se guarda solo en este dispositivo.</p>' + prefsHtml() + '<button class="hb-btn ghost" id="ap-nt" type="button">🔔 Avisos en este celular</button><button class="hb-btn ghost" id="ap-in" type="button">📲 Instalar la app</button><button class="hb-btn" id="ap-ok" type="button">Listo</button>');
@@ -1471,7 +1491,7 @@
 
   /* ================= v15 · PANEL ADMIN centralizado (admin.html) ================= */
   let adTab = ss('hb_adtab') || 'resumen', adData = null;
-  const AD_TABS = [['resumen', '🏠', 'Resumen'], ['cartas', '💌', 'Cartas'], ['avisos', '🔔', 'Avisos'], ['sitio', '🔒', 'Sitio'], ['personas', '👥', 'Personas'], ['ajustes', '⚙️', 'Ajustes'], ['estado', '🩺', 'Estado']];
+  const AD_TABS = [['resumen', '🏠', 'Resumen'], ['cartas', '💌', 'Cartas'], ['avisos', '🔔', 'Avisos'], ['sitio', '🔒', 'Sitio'], ['personas', '👥', 'Personas'], ['ajustes', '⚙️', 'Ajustes'], ['estado', '🩺', 'Estado'], ['sim', '🧪', 'Simulación']];
   const swH = (id, on, t, sub) => '<button type="button" class="hb-item sw' + (on ? ' on' : '') + '" id="' + id + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '">' + t + '<small>' + (sub || (on ? 'SÍ' : 'NO')) + '</small></button>';
   const quienEs = () => { const dv = devLocal(); if (dv) return dv.rol === 'ella' ? 'ella' : 'yo'; return ss('hb_rol') === 'ella' ? 'ella' : 'yo'; };
   async function adminDatos(force) {
@@ -1497,8 +1517,8 @@
   async function adBody() {
     const host = $('ad-body'); if (!host) return;
     const tab = adTab; host.innerHTML = '<p class="hb-small">Cargando…</p>';
-    const A = ['avisos', 'personas', 'ajustes', 'estado'].includes(tab) ? null : await adminDatos(); if (cur !== 'admin' || tab !== adTab || !$('ad-body')) return;
-    ({ resumen: adResumen, cartas: adCartas, avisos: adAvisos, sitio: adSitio, personas: adPersonas, ajustes: adAjustes, estado: adEstado })[tab](host, A);
+    const A = ['avisos', 'personas', 'ajustes', 'estado', 'sim'].includes(tab) ? null : await adminDatos(); if (cur !== 'admin' || tab !== adTab || !$('ad-body')) return;
+    ({ resumen: adResumen, cartas: adCartas, avisos: adAvisos, sitio: adSitio, personas: adPersonas, ajustes: adAjustes, estado: adEstado, sim: adSim })[tab](host, A);
   }
   const adRefresh = async () => { adData = null; await adBody(); };
   function adResumen(h, A) {
@@ -1694,7 +1714,7 @@
     const r = admin ? await adminPost('adviento_leer', { dia: n }) : await api('GET', { action: 'adviento_dia', dia: n }).catch(() => null);
     if (!r || r.ok !== true) { closeModal(); if (!r || r.error !== 'cancel') toast('No se pudo abrir. Revisa tu conexión.'); return; }
     if (r.cerrado || r.bloqueado || r.pronto) { closeModal(); toast(r.pronto ? 'Estoy preparando algo especial ✨' : 'Todavía no se puede abrir 🔒'); return; }
-    window.FX && FX.open();
+    window.FX && (FX.ventana ? FX.ventana() : FX.open());
     const fut = advFecha(n) > (AV.hoy || todayStr());
     modal('<div class="av-card">' + (admin ? '<p class="hb-small">' + (r.bloqueado ? '🔒 Bloqueada a mano' : fut ? '👀 Aún no llega a ella' : '✅ Ya visible para ella') + '</p>' : '') + avBody(r) + '<div class="row">' + (admin ? '<button class="hb-btn ghost" id="av-e" type="button">✎ Editar</button><button class="hb-btn ghost" id="av-b" type="button">' + (r.bloqueado ? '🔓 Habilitar' : '🔒 Bloquear') + '</button>' : '') + '<button class="hb-btn" id="av-x" type="button">Cerrar</button></div>' + (FN().respuestas ? '<button class="hb-btn ghost" id="av-rs" type="button">💬 Responderte</button>' : '') + '</div>');
     $('av-x').onclick = closeModal; hydrate(); if ($('av-rs')) $('av-rs').onclick = () => responderModal('adviento', n);
@@ -1896,6 +1916,176 @@
     window.FX && FX.ok();
   }
 
+  /* v17 · música ambiente opcional (cartas y fotos) + saludo de bienvenida */
+  const AMB_PAGES = ['cartas', 'fotos'];
+  function ambienteInit() {
+    if (PAGE === 'home' && !window.__saludo) {
+      window.__saludo = 1; let ok = false; try { ok = sessionStorage.getItem('hub_saludo') === '1'; } catch (e) {}
+      if (!ok) { const once = () => { window.removeEventListener('pointerdown', once, true); try { sessionStorage.setItem('hub_saludo', '1'); } catch (e) {} setTimeout(() => window.FX && FX.saludo && FX.saludo(Number(todayStr().slice(5, 7))), 250); }; window.addEventListener('pointerdown', once, true); }
+    }
+    if (AMB_PAGES.indexOf(PAGE) < 0 || !prefs().ambiente || prefs().sonido === false || RM) return;
+    if ($('hb-amb')) return;
+    const b = document.createElement('button'); b.id = 'hb-amb'; b.type = 'button'; b.setAttribute('aria-label', 'Música ambiente'); b.textContent = '🎵'; document.body.appendChild(b);
+    const sync = () => { b.classList.toggle('on', FinMus.on); b.textContent = FinMus.on ? '🎶' : '🎵'; };
+    b.onclick = (e) => { e.stopPropagation(); if (FinMus.on) FinMus.stop(); else FinMus.start('', 0.32); sync(); };
+    const go = (e) => { window.removeEventListener('pointerdown', go, true); if (e.target === b) return; if (!FinMus.on) { FinMus.start('', 0.32); sync(); } };
+    window.addEventListener('pointerdown', go, true);
+  }
+
+  /* ================= v17 · 🧪 SIMULACIÓN: control de entorno del panel admin ================= */
+  function simVista(f, h) {
+    return withSim(f, h, () => {
+      const t = todayStr(), m = Number(t.slice(5, 7)) - 1, dow = new Date(t + 'T12:00:00').getDay(), L = [];
+      const dn = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][dow];
+      const dv = prefs().dis === undefined || prefs().dis === 'auto' || prefs().dis === '' ? disSemana() : disActual();
+      const night = h != null && (Number(h) >= 21 || Number(h) < 5);
+      const fiesta = ['navidad', 'sanvalentin', 'doce'].indexOf(temaAuto()) >= 0;
+      L.push(['📅', 'Fecha', dn + ' ' + fmtDate(t) + (h != null ? ' · ' + h + ':00 h' : '')]);
+      L.push(['🖼️', 'Diseño de la semana', dv ? dv + ' · ' + DIS[dv - 1][0] : 'Original']);
+      L.push(['🎨', 'Tema por fecha', temaAuto() + (fiesta ? ' (tema de fiesta: su paleta gana al diseño)' : ' (se ve la paleta del diseño)') + (night && disSemana() <= 1 ? ' → de noche: medianoche' : '')]);
+      L.push(['🗓️', 'Mes', MESES_D[m][1] + ' ' + MESES_D[m][0] + ' — ' + MESES_D[m][3]]);
+      L.push(['🎄', 'Calendario de adviento', advVisible(t) ? 'visible para ella' + (t <= advY(t) + '-12-24' ? ' · ventana ' + Number(t.slice(8)) : ' · ya abrió todas') : 'oculto (vuelve el 1 de diciembre de ' + (t > advY(t) + '-12-31' ? Number(advY(t)) + 1 : advY(t)) + ')']);
+      L.push(['✨', 'Nuestro año', (t.slice(5) === '12-31' || P_ANIO()) ? 'disponible (resumen de ' + resY() + ')' : 'aún no (se abre el 31 de diciembre)']);
+      const c = dispCartas().find((x) => x.fecha === hoyCartas());
+      L.push(['💌', 'Carta del día', c ? (c.titulo || 'Para ti') : 'no está en la lista de cartas ya liberadas por el servidor']);
+      const n = upcoming(40).filter((a) => a.dias <= 14).slice(0, 4);
+      L.push(['📌', 'Próximas fechas (14 días)', n.length ? n.map((a) => a.titulo + ' ' + cuando(a.dias)).join(' · ') : 'ninguna']);
+      const p = nextAnniv(1)[0]; if (p) L.push(['💍', 'Siguiente aniversario', p.label + ' juntos · ' + fmtDate(p.k) + ' · ' + cuando(p.dias)]);
+      L.push(['🌙', 'Modo noche', night ? 'sí (de 9 pm a 5 am)' : 'no']);
+      return L.map((r) => '<div class="sim-row"><span>' + r[0] + '</span><b>' + esc(r[1]) + '</b><em>' + esc(r[2]) + '</em></div>').join('');
+    });
+  }
+  function adSim(h) {
+    const real = (() => { const d = new Date(Date.now() + TZ_OFF); return ymd(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); })();
+    const cur0 = SIM ? SIM.f : real, hr0 = SIM && SIM.h != null ? Number(SIM.h) : 12;
+    const nx = nextAnniv(1)[0], anio = Number(real.slice(0, 4));
+    const chips = [['Hoy real', real], ['1 dic', (real > anio + '-12-01' ? anio + 1 : anio) + '-12-01'], ['12 dic', (real > anio + '-12-12' ? anio + 1 : anio) + '-12-12'], ['24 dic', (real > anio + '-12-24' ? anio + 1 : anio) + '-12-24'], ['31 dic', (real > anio + '-12-31' ? anio + 1 : anio) + '-12-31'], ['1 ene', (anio + 1) + '-01-01'], ['14 feb', (real > anio + '-02-14' ? anio + 1 : anio) + '-02-14'], ['Lunes siguiente', ymd(...(() => { const d = new Date(real + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + (8 - d.getUTCDay()) % 7 || 7); return [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()]; })())], ['1.º del mes siguiente', (() => { const d = new Date(real + 'T12:00:00Z'); return ymd(d.getUTCFullYear() + (d.getUTCMonth() === 11 ? 1 : 0), (d.getUTCMonth() + 1) % 12, 1); })()]];
+    if (nx) chips.push(['Aniversario', nx.k]);
+    const mkSel = (id, arr, v) => '<select class="hb-in" id="' + id + '">' + arr.map((x) => '<option value="' + x[0] + '"' + (String(x[0]) === String(v) ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select>';
+    h.innerHTML = '<div class="hb-card"><h3>🧪 Simulación</h3><p class="hb-small">Cambia la fecha y la hora que ve <b>la web en este dispositivo</b> para ver cómo se verá: diseño de la semana, tema, adviento, aviso de mes, Nuestro año… Caduca sola a las 6 horas. <b>Ella no se ve afectada</b>. El servidor sigue usando la fecha real, así que las cartas que aún no se liberan no aparecerán.</p>' +
+      (SIM ? '<div class="sim-on">🟣 Simulando ahora: <b>' + esc(fmtDate(SIM.f)) + '</b> · ' + (SIM.h == null ? 12 : SIM.h) + ':00 h</div>' : '') +
+      '<div class="sim-chips">' + chips.map((c, i) => '<button type="button" class="hb-chip sim-chip" data-f="' + c[1] + '">' + esc(c[0]) + '</button>').join('') + '</div>' +
+      '<label>Fecha<input class="hb-in" id="sim-f" type="date" value="' + esc(cur0) + '"></label>' +
+      '<label>Hora del día' + mkSel('sim-h', [[8, 'Mañana · 8 am'], [12, 'Mediodía · 12 pm'], [16, 'Tarde · 4 pm'], [22, 'Noche · 10 pm'], [3, 'Madrugada · 3 am']], hr0) + '</label>' +
+      '<div class="sim-vista" id="sim-v"></div>' +
+      '<div class="row"><button class="hb-btn" id="sim-go" type="button">▶ Aplicar y ver la web así</button>' + (SIM ? '<button class="hb-btn ghost" id="sim-off" type="button">⏹ Salir de la simulación</button>' : '') + '</div></div>' +
+      '<div class="hb-card"><h3>🎬 Repetir cosas</h3><p class="hb-small">Para volver a ver lo que solo sale una vez.</p><div class="ad-quick">' +
+      '<button class="hb-btn ghost" id="sim-intro" type="button">▶ Intro (calendario + animación)</button>' +
+      '<button class="hb-btn ghost" id="sim-mes" type="button">🗓️ Aviso de mes nuevo</button>' +
+      '<button class="hb-btn ghost" id="sim-sem" type="button">📆 Aviso de semana nueva</button>' +
+      '<button class="hb-btn ghost" id="sim-nb" type="button">🔴 Reiniciar insignias</button>' +
+      '<button class="hb-btn ghost" id="sim-fin" type="button">💌 Carta de fin de año</button></div></div>' +
+      '<div class="hb-card"><h3>🖼️ Forzar un diseño</h3><p class="hb-small">Solo en este dispositivo (igual que en Apariencia).</p>' + mkSel('sim-d', [['auto', 'Cambia cada semana (automático)'], [0, 'Original']].concat(DIS.map((x, i) => [i + 1, (i + 1) + ' · ' + x[0]])), prefs().dis === undefined ? 'auto' : prefs().dis) + '</div>' +
+      '<div class="hb-card"><h3>🔊 Probar sonidos</h3><div class="sim-snd">' + [['tap', 'Toque'], ['ok', 'Listo'], ['open', 'Abrir'], ['heart', 'Corazón'], ['ventana', 'Ventana adviento'], ['capsula', 'Cápsula'], ['sobre', 'Sobre'], ['saludo', 'Saludo'], ['err', 'Error']].map((x) => '<button type="button" class="hb-chip sim-s" data-s="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
+    const vista = () => { $('sim-v').innerHTML = simVista($('sim-f').value || real, Number($('sim-h').value)); };
+    vista(); $('sim-f').onchange = vista; $('sim-h').onchange = vista;
+    h.querySelectorAll('.sim-chip').forEach((b) => b.onclick = () => { $('sim-f').value = b.dataset.f; vista(); });
+    $('sim-go').onclick = () => { const f = $('sim-f').value; if (!isDate(f)) { toast('Elige una fecha'); return; } if (f === real && Number($('sim-h').value) === 12) { try { localStorage.removeItem('hub_sim'); } catch (e) {} } else { try { localStorage.setItem('hub_sim', JSON.stringify({ f, h: Number($('sim-h').value), t: Date.now() })); } catch (e) {} } location.href = 'index.html'; };
+    if ($('sim-off')) $('sim-off').onclick = () => { try { localStorage.removeItem('hub_sim'); } catch (e) {} location.reload(); };
+    $('sim-intro').onclick = () => { location.href = 'index.html?intro=1'; };
+    $('sim-mes').onclick = () => { const t = todayStr(), y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)); lsS('mes_visto', m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0')); try { sessionStorage.setItem('hub_visto', '1'); localStorage.setItem('hub_visto', '1'); } catch (e) {} location.href = 'index.html'; };
+    $('sim-sem').onclick = () => { lsS('sem_visto', '2000-01-03'); lsS('mes_visto', todayStr().slice(0, 7)); location.href = 'index.html'; };
+    $('sim-nb').onclick = () => { try { Object.keys(localStorage).filter((k) => /^hub_(cnt_|adv_vis|rs_vis_)/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {} toast('Insignias reiniciadas 🔴'); };
+    $('sim-fin').onclick = () => { location.href = 'resumen.html'; };
+    $('sim-d').onchange = (e) => { setPref('dis', e.target.value); toast('Diseño aplicado'); vista(); };
+    h.querySelectorAll('.sim-s').forEach((b) => b.onclick = () => { const f = window.FX && FX[b.dataset.s]; if (f) f(b.dataset.s === 'saludo' ? Number(todayStr().slice(5, 7)) : undefined); });
+  }
+  function simBanner() {
+    if (!SIM || $('hb-sim')) return;
+    const b = document.createElement('div'); b.id = 'hb-sim';
+    b.innerHTML = '🧪 Simulando <b>' + esc(fmtDate(SIM.f)) + '</b> · ' + (SIM.h == null ? 12 : SIM.h) + ':00 h <button type="button" id="hb-sim-x">Salir</button>';
+    document.body.appendChild(b); document.body.classList.add('con-sim');
+    $('hb-sim-x').onclick = () => { try { localStorage.removeItem('hub_sim'); } catch (e) {} location.reload(); };
+  }
+
+  /* ================= v17 · Fase 1 y 2: insignias en menús, "Hoy", enlaces cruzados, meses y semanas ================= */
+  const lsG = (k) => { try { return localStorage.getItem('hub_' + k); } catch (e) { return null; } };
+  const lsS = (k, v) => { try { localStorage.setItem('hub_' + k, String(v)); } catch (e) {} };
+  const MESES_D = [['Enero', '❄️', '#8ecae6', 'Un año nuevo, juntos'], ['Febrero', '💘', '#ff6b9d', 'El mes del amor'], ['Marzo', '🌷', '#b388eb', 'Todo empieza a florecer'], ['Abril', '🌧️', '#7fb7be', 'Lluvia y abrazos'], ['Mayo', '🌼', '#ffd166', 'Flores y días largos'], ['Junio', '☀️', '#ffb347', 'Llega el verano'], ['Julio', '🏖️', '#4cc9f0', 'Días de sol'], ['Agosto', '🌻', '#f4a261', 'Girasoles y calor'], ['Septiembre', '🍂', '#e07a5f', 'Se acerca la temporada linda'], ['Octubre', '🎃', '#f77f00', 'Noches de manta y café'], ['Noviembre', '🕯️', '#c08497', 'Ya huele a Navidad'], ['Diciembre', '🎄', '#e63946', 'El mes más lindo']];
+  function aplicarMes(h) { const m = Number(todayStr().slice(5, 7)) - 1, d = MESES_D[m]; h.dataset.mes = String(m + 1).padStart(2, '0'); h.style.setProperty('--mes', d[2]); h.style.setProperty('--mes-e', '"' + d[1] + '"'); }
+  const DIA_FRASE = ['Domingo de calma, de mantita y de ti', 'Lunes: arrancamos la semana juntos', 'Martes de ánimo para los dos', 'Mitad de semana, ya falta menos', 'Jueves: casi, casi', 'Viernes de ganas de verte', 'Sábado para nosotros'];
+  function semanaTxt() {
+    const t = todayStr(), dow = new Date(t + 'T12:00:00').getDay(); let s = DIA_FRASE[dow];
+    if (isDate(D.fecha_inicio)) { const d = daysBetween(D.fecha_inicio, t); if (d >= 0) s += ' · semana ' + (Math.floor(d / 7) + 1) + ' juntos'; }
+    return esc(s);
+  }
+  function semanaCard() {
+    const n = upcoming(30).filter((a) => a.dias <= 6);
+    if (!n.length) return '';
+    return '<div class="hb-card sem-card"><h3>🗓️ Esta semana</h3>' + n.map((a) => '<p><b>' + esc(a.titulo) + '</b> · ' + cuando(a.dias) + '</p>').join('') + '</div>';
+  }
+  /* insignias: qué hay de nuevo en cada sección (se comparten entre pestañas con localStorage) */
+  function cntBase(k, actual) { const v = lsG('cnt_' + k); if (v === null) { lsS('cnt_' + k, actual); return actual; } return Number(v) || 0; }
+  function resY() { const t0 = todayStr(), y0 = t0.slice(0, 4); return t0.slice(5) === '12-31' ? y0 : String(Number(y0) - 1); }
+  function badges() {
+    const b = {}, t = todayStr();
+    try {
+      const hoy = hoyCartas();
+      if (dispCartas().some((x) => x.fecha === hoy)) { let v = false; try { v = localStorage.getItem('carta_vista_' + hoy) === '1'; } catch (e) {} if (!v) b.cartas = 1; }
+      if (FN().adviento && advVisible(t) && t <= advY(t) + '-12-24' && lsG('adv_vis') !== t) b.adviento = 1;
+      const nf = photos().length, bf = cntBase('fotos', nf); if (nf > bf) b.fotos = nf - bf;
+      const nl = D.lugares.length, bl = cntBase('lugares', nl); if (nl > bl) b.lugares = nl - bl;
+      const nc = (D.capsulas || []).filter((c) => daysTo(c.abre) <= 0).length, bc = cntBase('capsulas', nc); if (nc > bc) b.capsulas = nc - bc;
+      if (P_ANIO() || t.slice(5) === '12-31') { if (lsG('rs_vis_' + resY()) !== '1' && (t.slice(5, 7) === '01' || t.slice(5) === '12-31')) b.resumen = 1; }
+    } catch (e) {}
+    return b;
+  }
+  const nbCache = { t: 0, v: {} };
+  function nbGet() { const n = Date.now(); if (n - nbCache.t > 400) { nbCache.v = badges(); nbCache.t = n; } return nbCache.v; }
+  function nbHtml(id) { const n = nbGet()[id]; return n ? '<em class="nb' + (n > 1 ? '' : ' dot') + '" aria-label="Novedad">' + (n > 1 ? n : '') + '</em>' : ''; }
+  function nbOtros(excl) { const v = nbGet(); return Object.keys(v).some((k) => excl.indexOf(k) < 0 && v[k]); }
+  function marcarVisita(p) {
+    const t = todayStr();
+    if (p === 'fotos') lsS('cnt_fotos', photos().length);
+    else if (p === 'lugares') lsS('cnt_lugares', D.lugares.length);
+    else if (p === 'capsulas') lsS('cnt_capsulas', (D.capsulas || []).filter((c) => daysTo(c.abre) <= 0).length);
+    else if (p === 'adviento') lsS('adv_vis', t);
+    else if (p === 'resumen') lsS('rs_vis_' + resY(), '1');
+    else return;
+    refrescaInsignias();
+  }
+  function refrescaInsignias() { nbCache.t = 0; try { if ($('hb-nav')) buildNav(); if ($('hb-tabbar')) buildTabbar(); } catch (e) {} }
+  window.addEventListener('storage', (e) => { if (e.key && (e.key.indexOf('hub_') === 0 || e.key.indexOf('carta_vista_') === 0)) { refrescaInsignias(); if (PAGE === 'home' && !$('hb-modal').classList.contains('on')) { try { rerender(); } catch (x) {} } } });
+  /* tira "Hoy" con accesos directos */
+  function hoyStrip() {
+    const t = todayStr(), ch = [], b = nbGet();
+    const add = (go, ico, txt, nb) => ch.push('<button type="button" class="hoy-chip" data-go="' + go + '"><span aria-hidden="true">' + ico + '</span>' + esc(txt) + (nb ? '<em class="nb dot"></em>' : '') + '</button>');
+    const tc = dispCartas().find((x) => x.fecha === hoyCartas()); if (tc) add('cartas', '💌', 'Carta de hoy', b.cartas);
+    if (FN().adviento && advVisible(t) && t <= advY(t) + '-12-24') add('adviento', '🎄', 'Ventana ' + Number(t.slice(8)), b.adviento);
+    const nx = upcoming(1)[0]; if (nx && nx.dias <= 14) add('fechas', '📅', nx.titulo + ' ' + cuando(nx.dias), 0);
+    if ((D.capsulas || []).some((c) => daysTo(c.abre) <= 0)) add('capsulas', '📮', 'Cápsula lista', b.capsulas);
+    if (b.fotos) add('fotos', '🖼️', b.fotos + ' foto' + (b.fotos > 1 ? 's' : '') + ' nueva' + (b.fotos > 1 ? 's' : ''), 1);
+    if (b.resumen) add('resumen', '✨', 'Nuestro año', 1);
+    return ch.length ? '<div class="hoy-strip" aria-label="Lo que hay hoy">' + ch.join('') + '</div>' : '';
+  }
+  /* cambio de mes y de semana: saludo + resumen de lo que pasó */
+  function mesCambio() {
+    if (PAGE !== 'home') return;
+    let yaVisto = false; try { yaVisto = localStorage.getItem('hub_visto') === '1'; } catch (e) {}
+    if (!yaVisto || $('hb-modal').classList.contains('on') || $('hb-letter').classList.contains('on') || ($('intro-cal') && !$('intro-cal').classList.contains('gone'))) return;
+    const t = todayStr(), ym = t.slice(0, 7), m = Number(t.slice(5, 7)) - 1, d = MESES_D[m];
+    if (lsG('mes_visto') !== ym) {
+      const prev = lsG('mes_visto'); lsS('mes_visto', ym);
+      if (prev) {
+        const y = Number(t.slice(0, 4)), pm = m === 0 ? 12 : m, py = m === 0 ? y - 1 : y, pk = py + '-' + String(pm).padStart(2, '0'), pn = MESES_D[pm - 1][0].toLowerCase();
+        const fotos = photos().filter((p) => String(p.fecha || '').slice(0, 7) === pk).length;
+        let cartas = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('carta_vista_' + pk) === 0) cartas++; } } catch (e) {}
+        const lug = new Set(); D.lugares.forEach((l) => (l.fechas || []).forEach((f) => { if (String(f).slice(0, 7) === pk) lug.add(l.id); }));
+        const prox = upcoming(40).filter((a) => a.k.slice(0, 7) === ym).slice(0, 4);
+        const li = [];
+        if (fotos) li.push('🖼️ <b>' + fotos + '</b> foto' + (fotos > 1 ? 's' : '') + ' de ' + pn);
+        if (cartas) li.push('💌 <b>' + cartas + '</b> carta' + (cartas > 1 ? 's' : '') + ' leída' + (cartas > 1 ? 's' : '') + ' en ' + pn);
+        if (lug.size) li.push('📍 <b>' + lug.size + '</b> lugar' + (lug.size > 1 ? 'es' : '') + ' visitado' + (lug.size > 1 ? 's' : ''));
+        modal('<div class="mes-hero" style="--mes:' + d[2] + '"><div class="mes-e">' + d[1] + '</div><h3>Bienvenida a ' + d[0].toLowerCase() + '</h3><p>' + esc(d[3]) + (m === 0 ? ' (y empieza un año nuevo)' : '') + '</p></div>' + (li.length ? '<p class="hb-small">Así nos fue en ' + pn + ':</p><ul class="mes-li">' + li.map((x) => '<li>' + x + '</li>').join('') + '</ul>' : '') + (prox.length ? '<p class="hb-small">Lo que viene en ' + d[0].toLowerCase() + ':</p><ul class="mes-li">' + prox.map((a) => '<li>📅 <b>' + esc(a.titulo) + '</b> · ' + fmtDate(a.k) + '</li>').join('') + '</ul>' : '') + '<div class="row"><button class="hb-btn" id="mes-ok" type="button">Entrar a ' + d[0].toLowerCase() + ' 💖</button></div>', 'mes-box');
+        $('mes-ok').onclick = () => { closeModal(); window.FX && FX.ok(); };
+        window.FX && FX.open && FX.open();
+        return;
+      }
+    }
+    const dow = new Date(t + 'T12:00:00').getDay(), lunes = new Date(new Date(t + 'T12:00:00').getTime() - ((dow + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    if (lsG('sem_visto') !== lunes) { const prev = lsG('sem_visto'); lsS('sem_visto', lunes); if (prev) { const n = upcoming(30).filter((a) => a.dias <= 6).length; toast('🗓️ Semana nueva · diseño «' + DIS[disSemana() - 1][0] + '»' + (n ? ' · ' + n + (n > 1 ? ' fechas' : ' fecha') + ' por venir' : ' · a disfrutarla juntos') + ' 💖'); } }
+  }
+
   /* ================= v16.9 · Nuestro año: lugares con sus fotos + carta de fin de año ================= */
   function rsLugares(y) {
     const host = $('rs-lug'); if (!host) return;
@@ -1927,10 +2117,10 @@
     }
     return {
       get on() { return on; },
-      start(url) {
+      start(url, vol) {
         if (on) return; on = true;
-        if (url) { try { au = new Audio(url); au.loop = true; au.volume = 0; au.play().catch(() => {}); let v = 0; const iv = setInterval(() => { v = Math.min(0.7, v + 0.05); if (au) au.volume = v; if (v >= 0.7 || !au) clearInterval(iv); }, 200); return; } catch (e) {} }
-        try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ac = ac || new AC(); if (ac.state === 'suspended') ac.resume(); master = ac.createGain(); master.gain.setValueAtTime(0.0001, ac.currentTime); master.gain.linearRampToValueAtTime(0.9, ac.currentTime + 3); master.connect(ac.destination); step = 0; t0 = ac.currentTime + 0.2; tick(); timer = setInterval(tick, 400); } catch (e) {}
+        if (url) { try { au = new Audio(url); au.loop = true; au.volume = 0; au.play().catch(() => {}); let v = 0; const tope = vol ? vol * 0.7 : 0.7; const iv = setInterval(() => { v = Math.min(tope, v + 0.05); if (au) au.volume = v; if (v >= tope || !au) clearInterval(iv); }, 200); return; } catch (e) {} }
+        try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ac = ac || new AC(); if (ac.state === 'suspended') ac.resume(); master = ac.createGain(); master.gain.setValueAtTime(0.0001, ac.currentTime); master.gain.linearRampToValueAtTime(vol || 0.9, ac.currentTime + 3); master.connect(ac.destination); step = 0; t0 = ac.currentTime + 0.2; tick(); timer = setInterval(tick, 400); } catch (e) {}
       },
       stop() {
         if (!on) return; on = false; clearInterval(timer); timer = null;
@@ -1974,7 +2164,7 @@
     ov.querySelector('.fin-x').addEventListener('click', cerrar);
     const mu = ov.querySelector('.fin-mu'); mu.addEventListener('click', () => { if (FinMus.on) { FinMus.stop(); mu.textContent = '🔇'; } else { FinMus.start(c.musica); mu.textContent = '🔊'; } });
     const abrir = () => {
-      if (abierta) return; abierta = true; FinMus.start(c.musica); window.FX && FX.open && FX.open();
+      if (abierta) return; abierta = true; FinMus.stop(); setTimeout(() => FinMus.start(c.musica), 1700); window.FX && FX.open && FX.open();
       const env = $('fin-env'); env.classList.add('open'); $('fin-hint').remove();
       tms.push(setTimeout(() => env.classList.add('out'), RM ? 0 : 900));
       tms.push(setTimeout(() => {
@@ -2129,6 +2319,7 @@
     });
     devAplicar();
     render();
+    { let hc = false; try { hc = !!localStorage.getItem(LS); } catch (e) {} if (!hc && PAGE !== 'admin') { const vv = view(); if (vv) vv.innerHTML = '<div class="hb-wrap"><div class="hb-skel hero"></div><div class="hb-skel row"></div><div class="hb-skel card"></div><div class="hb-skel card"></div></div>'; } }
     initSiteBlock();
     const first = Promise.all([load(), loadCartas(), loadLista()]);
     let hayCache = false; try { hayCache = !!localStorage.getItem(LS); } catch (e) {}
@@ -2142,7 +2333,7 @@
         } catch (e) {}
       });
     });
-    first.then(() => { devAplicar(); devVincularUrl(); applyLook(); buildNav(); if (!pick && !$('hb-modal').classList.contains('on') && !$('hb-letter').classList.contains('on') && !$('hb-viewer').classList.contains('on')) rerender(); });
+    first.then(() => { devAplicar(); devVincularUrl(); applyLook(); buildNav(); if (!pick && !$('hb-modal').classList.contains('on') && !$('hb-letter').classList.contains('on') && !$('hb-viewer').classList.contains('on')) rerender(); buildTabbar(); setTimeout(mesCambio, 2400); ambienteInit(); simBanner(); });
     if (PAGE === 'home') {   // la ayuda de primera vez sale cuando termina la animación de entrada
       let seen = false; try { seen = localStorage.getItem('hub_visto') === '1'; } catch (e) {}
       if (!seen) {

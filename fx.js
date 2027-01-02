@@ -53,6 +53,22 @@
     heart() { tone(392, 0.09, { type: 'sine', vol: 0.06 }); tone(588, 0.16, { type: 'sine', at: 0.1, vol: 0.06 }); vibe([18, 60, 18]); },
     page() { noise(0.09, 0.02); vibe(6); },
     lock() { tone(300, 0.08, { type: 'triangle', vol: 0.05 }); vibe(30); },
+    /* v17 · sonidos nuevos */
+    ventana() { noise(0.12, 0.03); tone(659, 0.16, { at: 0.08, vol: 0.04 }); tone(988, 0.2, { at: 0.2, vol: 0.04 }); tone(1319, 0.5, { at: 0.34, vol: 0.035 }); tone(1976, 0.6, { at: 0.34, vol: 0.012 }); vibe([14, 40, 14, 40, 20]); },
+    capsula() { tone(220, 0.35, { type: 'triangle', to: 330, vol: 0.05 }); tone(440, 0.3, { at: 0.25, vol: 0.04 }); tone(659, 0.5, { at: 0.5, vol: 0.04 }); vibe([20, 60, 26]); },
+    sobre() { noise(0.22, 0.04); tone(587, 0.12, { at: 0.16, vol: 0.035 }); tone(880, 0.3, { at: 0.26, vol: 0.035 }); vibe([12, 40, 16]); },
+    pagina(g) {
+      if (g === 'rec') { tone(523, 0.14, { vol: 0.03 }); tone(659, 0.2, { at: 0.08, vol: 0.03 }); }
+      else if (g === 'sor') { tone(1047, 0.1, { vol: 0.03 }); tone(1568, 0.3, { at: 0.07, vol: 0.025 }); tone(2093, 0.4, { at: 0.07, vol: 0.008 }); }
+      else { tone(440, 0.12, { type: 'triangle', vol: 0.03 }); tone(587, 0.16, { at: 0.07, type: 'triangle', vol: 0.028 }); }
+      vibe(8);
+    },
+    /* saludo de bienvenida: un arpegio suave que cambia con el mes */
+    saludo(mes) {
+      const base = [392, 415, 440, 466, 494, 523, 554, 587, 622, 659, 698, 740][Math.max(0, Math.min(11, (mes || 1) - 1))];
+      [1, 1.25, 1.5, 2].forEach((r, i) => tone(base * r, 0.9, { at: i * 0.16, vol: 0.03 }));
+      tone(base * 3, 1.2, { at: 0.5, vol: 0.008 });
+    },
     burst(x, y) {
       if (RM || !prefs().anim || off()) return;
       for (let i = 0; i < 6; i++) {
@@ -79,7 +95,11 @@
       t.appendChild(sp); setTimeout(() => sp.remove(), 600);
     }
     if (t.getAttribute('role') === 'switch') return;   // los interruptores suenan al cambiar
-    FX.tap();
+    const a = t.closest && t.closest('a[href]'), h = a ? (a.getAttribute('href') || '') : '';
+    if (/^(cartas|fechas|index)\.html|^\.?\/?$/.test(h)) FX.pagina('dia');
+    else if (/^(fotos|lugares|linea|favoritos)\.html/.test(h)) FX.pagina('rec');
+    else if (/^(regalo|adviento|capsulas|metas|musica|retro|resumen)\.html/.test(h)) FX.pagina('sor');
+    else FX.tap();
   }, { capture: true, passive: true });
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[role="switch"]'); if (!t) return;

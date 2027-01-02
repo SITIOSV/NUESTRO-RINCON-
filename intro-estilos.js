@@ -150,6 +150,75 @@
     return { stop: () => { alive = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); T.clear(); } };
   }
 
-  window.IntroStyles = { sobre, cortina, constelacion, faro, lluvia };
-  window.IntroStyles.lista = ['calendario', 'sobre', 'cortina', 'constelacion', 'faro', 'lluvia'];
+  /* ---------- 6) CAJA DE MÚSICA ---------- */
+  function cajamusica(host, c) {
+    const T = timers();
+    host.classList.add('ia-caja');
+    host.innerHTML = '<div class="ia-glow"></div><div class="ia-box"><div class="ia-lid"></div><div class="ia-boxb"><div class="ia-dancer">♥</div></div></div><div class="ia-notes"></div>' +
+      '<div class="ia-bill"><small>Una melodía solo para ti</small><div class="ia-date">' + fechaHtml(c) + '</div></div>';
+    const box = host.querySelector('.ia-box'), bill = host.querySelector('.ia-bill'), nt = host.querySelector('.ia-notes');
+    const MEL = [523, 659, 784, 659, 698, 880, 784, 659, 587, 698, 659, 523];
+    if (c.RM) { box.classList.add('open'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: T.clear }; }
+    T.at(700, () => { box.classList.add('open'); c.tono(200, .25, 'triangle', .04); });
+    MEL.forEach((f, i) => T.at(1500 + i * 330, () => { c.tono(f, .9, 'sine', .05); c.tono(f * 2, .5, 'sine', .015); const n = el('i', '', i % 3 ? '♪' : '♫'); n.style.left = (38 + Math.random() * 24) + '%'; nt.appendChild(n); setTimeout(() => n.remove(), 2600); }));
+    T.at(3200, () => bill.classList.add('show'));
+    T.at(5800, () => c.chime());
+    T.at(6600, c.fin);
+    return { stop: T.clear };
+  }
+
+  /* ---------- 7) GLOBO DE NIEVE ---------- */
+  function globo(host, c) {
+    const T = timers();
+    host.classList.add('ia-globo');
+    let fl = ''; for (let i = 0; i < 48; i++) fl += '<i style="left:' + rnd(4, 96).toFixed(1) + '%;animation-duration:' + rnd(3.2, 6.5).toFixed(1) + 's;animation-delay:-' + rnd(0, 6).toFixed(1) + 's;font-size:' + Math.round(rnd(7, 15)) + 'px">' + (i % 5 ? '•' : '❄') + '</i>';
+    host.innerHTML = '<div class="ia-glow"></div><div class="ia-gl"><div class="ia-gl-in"><div class="ia-snow">' + fl + '</div><div class="ia-gl-t"><div class="ia-date">' + fechaHtml(c) + '</div></div></div><div class="ia-gl-sh"></div></div><div class="ia-gl-base"></div>' +
+      '<div class="ia-bill"><small>Un mundo chiquito, solo nuestro</small></div>';
+    const g = host.querySelector('.ia-gl'), bill = host.querySelector('.ia-bill');
+    if (c.RM) { g.classList.add('calm'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: T.clear }; }
+    T.at(600, () => g.classList.add('shake'));
+    [700, 850, 1000, 1150, 1300, 1450].forEach((m) => T.at(m, () => c.tono(rnd(900, 1500), .05, 'triangle', .02)));
+    T.at(2200, () => { g.classList.remove('shake'); g.classList.add('calm'); c.chime(); });
+    [2400, 2750, 3100, 3600].forEach((m, i) => T.at(m, () => c.tono([784, 988, 1175, 1568][i], 1.1, 'sine', .035)));
+    T.at(3400, () => bill.classList.add('show'));
+    T.at(6600, c.fin);
+    return { stop: T.clear };
+  }
+
+  /* ---------- 8) POLAROID ---------- */
+  function polaroid(host, c) {
+    const T = timers();
+    host.classList.add('ia-pola');
+    host.innerHTML = '<div class="ia-glow"></div><div class="ia-flashw"></div><div class="ia-pc"><div class="ia-pf"><div class="ia-pimg"><span>♥</span></div><div class="ia-pcap"><b>' + c.dia + ' de ' + c.mes + ' de ' + c.anio + '</b><small>tú y yo</small></div></div></div>' +
+      '<div class="ia-bill"><small>Un momento más para guardar</small></div>';
+    const pc = host.querySelector('.ia-pc'), bill = host.querySelector('.ia-bill'), fw = host.querySelector('.ia-flashw');
+    if (c.RM) { pc.classList.add('in', 'dev'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: T.clear }; }
+    T.at(500, () => { fw.classList.add('go'); c.tono(1400, .04, 'square', .02); c.tono(700, .06, 'square', .02); });
+    T.at(700, () => { pc.classList.add('in'); c.tono(300, .35, 'sawtooth', .015); });
+    T.at(1500, () => { pc.classList.add('dev'); });
+    T.at(3400, () => { bill.classList.add('show'); c.chime(); });
+    T.at(6000, c.fin);
+    return { stop: T.clear };
+  }
+
+  /* ---------- 9) LATIDO ---------- */
+  function latido(host, c) {
+    const T = timers();
+    host.classList.add('ia-lat');
+    host.innerHTML = '<div class="ia-ring"></div><div class="ia-ring r2"></div><svg class="ia-ecg" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 H120 L135 40 L145 10 L158 70 L170 40 H215 L225 40 L232 28 L240 40 H400" fill="none" stroke="#ff4d7d" stroke-width="2.2" stroke-linejoin="round" pathLength="1"/></svg>' +
+      '<div class="ia-hrt">♥</div><div class="ia-bill"><small>Mi corazón late por ti</small><div class="ia-date">' + fechaHtml(c) + '</div></div>';
+    const h = host.querySelector('.ia-hrt'), ecg = host.querySelector('.ia-ecg'), bill = host.querySelector('.ia-bill');
+    if (c.RM) { h.classList.add('show'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: T.clear }; }
+    const thump = () => { c.tono(70, .22, 'sine', .12); c.tono(52, .3, 'sine', .1); setTimeout(() => c.tono(64, .2, 'sine', .08), 150); };
+    T.at(300, () => ecg.classList.add('go'));
+    T.at(2400, () => { ecg.classList.add('off'); h.classList.add('show'); thump(); });
+    T.at(3200, thump); T.at(4000, thump);
+    T.at(3400, () => bill.classList.add('show'));
+    T.at(4700, () => c.chime());
+    T.at(6300, c.fin);
+    return { stop: T.clear };
+  }
+
+  window.IntroStyles = { sobre, cortina, constelacion, faro, lluvia, cajamusica, globo, polaroid, latido };
+  window.IntroStyles.lista = ['calendario', 'sobre', 'cortina', 'constelacion', 'faro', 'lluvia', 'cajamusica', 'globo', 'polaroid', 'latido'];
 })();

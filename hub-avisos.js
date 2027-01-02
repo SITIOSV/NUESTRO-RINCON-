@@ -114,7 +114,7 @@
       if (!F.ok) { card.innerHTML = cab + '<p class="hb-small">' + esc(F.error === 'cancel' ? 'Necesito la contraseña para mostrar esto.' : errTxt(F) || 'No se pudo leer.') + '</p><div class="ad-quick"><button class="hb-btn" id="fr-r" type="button">Reintentar</button></div>'; $('fr-r').onclick = () => adFirebaseRapido(card); return; }
       const est = F.firestore.estado, ic = (b) => (b ? '✅' : '⬜');
       const MSG = { ok: 'Conectado', sin_cuenta: 'Falta la cuenta de servicio (tarjeta de arriba)', sin_base: 'Falta crear la base de datos: Firebase → Firestore Database → Crear base de datos', sin_permiso: 'Google no dejó entrar: revisa que la API de Firestore esté habilitada', error: 'No se pudo conectar' };
-      const alDia = est === 'ok' && F.copiadas === F.esperadas && F.indice && F.indice.dia === F.hoy;
+      const alDia = est === 'ok' && F.copiadas === F.esperadas && F.indice && F.indice.dia === F.hoy && F.hub && F.hub.dia === F.hoy && F.adv && F.adv.dia === F.hoy;
       const web = W.cfg && W.indice === 200 && (W.carta === 200 || W.carta === 404);
       const titulo = alDia && web ? '✅ Firebase funciona y está al día' : est === 'ok' ? '⚠️ Conectado, pero falta copiar las cartas o publicar las reglas' : '❌ ' + (MSG[est] || MSG.error);
       const cuando = F.sync && F.sync.t ? F.sync.t.slice(0, 16).replace('T', ' ') : 'nunca';
@@ -122,6 +122,8 @@
         '<div class="hb-item" style="cursor:default">' + ic(est === 'ok') + ' Conexión de Apps Script con Firestore<small>' + esc(MSG[est] || '') + (F.firestore.detalle ? ' · ' + esc(F.firestore.detalle) : '') + (F.proyecto ? ' · proyecto ' + esc(F.proyecto) : '') + '</small></div>' +
         '<div class="hb-item" style="cursor:default">' + ic(est === 'ok' && F.copiadas === F.esperadas) + ' Cartas copiadas<small>' + (F.copiadas === null ? '—' : F.copiadas) + ' en Firebase · ' + F.esperadas + ' en la hoja (sin las bloqueadas)</small></div>' +
         '<div class="hb-item" style="cursor:default">' + ic(F.indice && F.indice.dia === F.hoy) + ' Índice de hoy<small>' + (F.indice ? 'actualizado el ' + esc(F.indice.dia) + ' · ' + F.indice.disponibles + ' disponibles' : 'sin crear todavía') + '</small></div>' +
+        '<div class="hb-item" style="cursor:default">' + ic(F.hub && F.hub.dia === F.hoy) + ' Datos del sitio (lugares, fotos, fechas, metas…)<small>' + (F.hub ? 'copiados ' + esc(String(F.hub.t || F.hub.dia).slice(0, 16).replace('T', ' ')) + ' · ' + F.hub.kb + ' KB' : 'sin copiar todavía: pulsa «Migrar»') + '</small></div>' +
+        '<div class="hb-item" style="cursor:default">' + ic(F.adv && F.adv.dia === F.hoy) + ' Calendario de adviento<small>' + (F.adv ? 'actualizado el ' + esc(F.adv.dia) : 'sin copiar todavía: pulsa «Migrar»') + '</small></div>' +
         '<div class="hb-item" style="cursor:default">' + ic(web) + ' Lectura desde la web (reglas)<small>' + (!W.cfg ? 'falta firebase-config.js' : W.indice === 200 ? 'la web puede leer el índice' + (W.carta === 200 ? ' y la carta de hoy' : W.carta === 404 ? ' (la carta de hoy aún no está copiada)' : '') : W.indice === 403 ? 'las reglas no están publicadas (Firestore → Reglas → pega firestore.rules → Publicar)' : W.indice === 404 ? 'todavía no hay índice: pulsa «Migrar»' : 'sin respuesta (' + W.indice + ')') + '</small></div>' +
         '<div class="hb-item" style="cursor:default">' + ic(F.trigger) + ' Copia automática diaria<small>' + (F.trigger ? 'se actualiza sola a las 12:05 a. m.' : 'no programada: pulsa «Migrar»') + '</small></div>' +
         '<div class="hb-item" style="cursor:default">👀 Vistas guardadas en Firebase<small>' + (F.vistas || 0) + ' · última copia de cartas: ' + esc(cuando) + '</small></div></div>' +
@@ -129,7 +131,7 @@
       $('fr-r').onclick = () => adFirebaseRapido(card);
       $('fr-m').onclick = async () => {
         $('fr-e').textContent = ''; const j = await adminPost('fb_sync', {});
-        if (j.ok) { window.FX && FX.ok(); toast('☁️ Listo: ' + (j.cartas || 0) + ' cartas copiadas a Firebase'); adFirebaseRapido(card); }
+        if (j.ok) { window.FX && FX.ok(); toast('☁️ Listo: cartas, datos del sitio y adviento copiados'); adFirebaseRapido(card); }
         else if (j.error !== 'cancel' && !j._avisado) $('fr-e').textContent = j.detalle || errTxt(j);
       };
     }

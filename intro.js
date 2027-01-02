@@ -14,6 +14,7 @@
   const S = { introActive: false };
   const EXP = () => window.__EXP || null;
   function fallbackToday() {
+    try { const sm = JSON.parse(localStorage.getItem('hub_sim') || 'null'); if (sm && /^\d{4}-\d{2}-\d{2}$/.test(sm.f || '') && Date.now() - (sm.t || 0) < 6 * 3600 * 1000) { const q = sm.f.split('-').map(Number); return Date.UTC(q[0], q[1] - 1, q[2]); } } catch (e) {}
     try {
       const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/El_Salvador', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
       return Date.UTC(p[0], p[1] - 1, p[2]);
@@ -62,7 +63,7 @@
   }
 
   /* ---- Estilos de entrada: el calendario original + los nuevos de intro-estilos.js ---- */
-  const ESTILOS = ['calendario', 'sobre', 'cortina', 'constelacion', 'faro', 'lluvia'];
+  const ESTILOS = ['calendario', 'sobre', 'cortina', 'constelacion', 'faro', 'lluvia', 'cajamusica', 'globo', 'polaroid', 'latido'];
   function pickStyle(utc) {
     let pref = 'auto';
     try { pref = (JSON.parse(localStorage.getItem('hub_pref') || '{}').intro) || 'auto'; } catch (e) {}
@@ -71,7 +72,8 @@
     S.forceStyle = null;
     if (pref !== 'auto' && ESTILOS.indexOf(pref) >= 0) return pref;
     const n = Math.round((utc - startUTC()) / 86400000);   // cada día, uno distinto
-    return ESTILOS[((n % ESTILOS.length) + ESTILOS.length) % ESTILOS.length];
+    const ALT = ESTILOS.slice(1);
+    return ALT[((n % ALT.length) + ALT.length) % ALT.length];
   }
   function runAlt(name, t) {
     const root = $('intro-cal'), flash = $('cal-flash');
@@ -124,7 +126,8 @@
 
     const t = Math.max(startUTC(), Math.min(lastUTC(), forUTC == null ? todayUTC() : forUTC));
     const estilo = pickStyle(t);
-    if (estilo !== 'calendario' && window.IntroStyles && typeof window.IntroStyles[estilo] === 'function') return runAlt(estilo, t);
+    // v17: el calendario en dron SIEMPRE va primero; después, la animación elegida (o la del día)
+    const nextAlt = (estilo !== 'calendario' && window.IntroStyles && typeof window.IntroStyles[estilo] === 'function') ? estilo : null;
     // --- calendario del MES COMPLETO de la fecha: noviembre (1 al 30) hasta el 30/11; diciembre solo desde el 1/12 ---
     const td = new Date(t), mY = td.getUTCFullYear(), mM = td.getUTCMonth();
     const monthStart = Date.UTC(mY, mM, 1);
@@ -187,6 +190,12 @@
     let finStarted = false;
     function fin() {
       if (finStarted || finished) return; finStarted = true;
+      if (nextAlt) {   // pasa a la segunda animación sin cortar el audio ni el botón Saltar
+        finished = true; unbind(); timers.forEach(clearTimeout); anims.forEach((a) => { try { a.pause(); } catch (e) {} });
+        if (flash && flash.animate && !RM) flash.animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.45 }, { opacity: 0 }], { duration: 900 });
+        setTimeout(() => { runAlt(nextAlt, t).then(() => resolveFn()); }, RM ? 0 : 420);
+        return;
+      }
       if (!CFG.final || !window.Finale || FNc.intro_final === false) { leave(false); return; }
       const dd = new Date(t), txt = dd.getUTCDate() + ' de ' + MONTHS_UP[dd.getUTCMonth()].toLowerCase() + ' de ' + dd.getUTCFullYear();
       window.Finale.play(t, document.body, { fechaTxt: txt }).then(() => leave(true)).catch(() => leave(true));
