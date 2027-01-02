@@ -1093,7 +1093,7 @@
       if (tok !== mapTok || map || cur !== 'lugares' || !$('hb-map')) return;   // otra pintada más reciente ya se encargó
       const L = window.L; map = L.map('hb-map', { zoomControl: true, attributionControl: true }).setView([13.7, -89.2], 8);
       mapBaseSet(mapBase);
-      cluster = L.markerClusterGroup ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, disableClusteringAtZoom: 15, spiderfyOnMaxZoom: true, iconCreateFunction: (c) => L.divIcon({ className: '', html: '<div class="lp-c">' + c.getChildCount() + '</div>', iconSize: [44, 44] }) }) : L.layerGroup();
+      cluster = L.markerClusterGroup ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, disableClusteringAtZoom: 15, spiderfyOnMaxZoom: true, iconCreateFunction: (c) => L.divIcon({ className: '', html: '<div class="lp-c">' + c.getChildCount() + '</div>', iconSize: [58, 58] }) }) : L.layerGroup();
       map.addLayer(cluster);
       mapPinta(true);
       if (pick) map.on('click', (e) => { const d = pick; pick = null; d.draft.lat = e.latlng.lat.toFixed(6); d.draft.lng = e.latlng.lng.toFixed(6); editLugar(d.draft, true); });
@@ -1113,9 +1113,11 @@
   function mapBaseSet(k) {
     if (!map || !window.L || !MAP_BASES[k]) return; mapBase = k; try { localStorage.setItem('hb_map_base', k); } catch (e) {}
     if (baseLayer) { try { map.removeLayer(baseLayer); } catch (e) {} }
+    map.getContainer().dataset.base = k;
     const b = MAP_BASES[k], o = { maxZoom: 19, attribution: b[2], referrerPolicy: 'origin' }; if (b[3]) o.subdomains = b[3]; if (k === 'dark') o.className = 'hb-tiles-dark';
     baseLayer = window.L.tileLayer(b[1], o).addTo(map); baseLayer.bringToBack && baseLayer.bringToBack();
     const bt = $('hb-sat'); if (bt) bt.textContent = MAP_BASES[MAP_ORD[(MAP_ORD.indexOf(k) + 1) % MAP_ORD.length]][0];
+    if (routeLine) mapRuta(true);
   }
   function lugFoto(l) {
     const ph = photos().filter((p) => p.lugar_id === l.id); if (!ph.length) return null;
@@ -1131,7 +1133,7 @@
   }
   function pinIcon(l) {
     const ph = lugFoto(l), pv = l.estado === 'por_visitar';
-    return window.L.divIcon({ className: '', html: '<div class="lp' + (pv ? ' pv' : '') + '"><span class="lp-i">' + (ph ? '<img alt="" decoding="async" src="' + esc(thumbSrc(ph)) + '">' : (pv ? '⭐' : '📍')) + '</span></div>', iconSize: [48, 58], iconAnchor: [24, 56] });
+    return window.L.divIcon({ className: '', html: '<div class="lp' + (pv ? ' pv' : '') + '"><span class="lp-i">' + (ph ? '<img alt="" decoding="async" src="' + esc(thumbSrc(ph)) + '">' : (pv ? '⭐' : '📍')) + '</span></div>', iconSize: [64, 76], iconAnchor: [32, 74] });
   }
   function mapPinta(fit) {
     if (!map || !cluster || !window.L) return; cluster.clearLayers(); markers = {}; const pts = [];
@@ -1139,7 +1141,7 @@
       if (D.mapa_pines === false || !isFinite(l.lat) || !isFinite(l.lng)) return;
       if (mapYear && !placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)) return;
       pts.push([l.lat, l.lng]);
-      const mk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre, keyboard: true }); mk.bindTooltip(l.nombre, { direction: 'top', offset: [0, -50], className: 'lp-tip' });
+      const mk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre, keyboard: true }); mk.bindTooltip(l.nombre, { direction: 'top', offset: [0, -70], className: 'lp-tip' });
       mk.on('click', () => showPlace(l.id)); markers[l.id] = mk; cluster.addLayer(mk);
     });
     if (fit && !pick && pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 14 });
@@ -1150,30 +1152,77 @@
     if (!map || !window.L) return;
     if (routeLine) { try { map.removeLayer(routeLine); } catch (e) {} routeLine = null; if (!forzar) { const b = $('hb-rt'); if (b) b.classList.remove('on'); return; } }
     const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)); if (v.length < 2) { if (!forzar) toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
-    const col = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6b9d';
-    routeLine = window.L.polyline(v.map((l) => [l.lat, l.lng]), { color: col, weight: 3, opacity: .85, dashArray: '8 8' }).addTo(map);
+    const C = { dark: ['#ffd54a', '#000'], osm: ['#c2185b', '#fff'], sat: ['#00e5ff', '#000'] }[mapBase] || ['#ff4d7d', '#fff'], pts = v.map((l) => [l.lat, l.lng]);
+    routeLine = window.L.layerGroup([window.L.polyline(pts, { color: C[1], weight: 9, opacity: .85 }), window.L.polyline(pts, { color: C[0], weight: 5, opacity: 1, dashArray: '10 10' })]).addTo(map);
     const b = $('hb-rt'); if (b) b.classList.add('on');
+  }
+  let grab = null;
+  function musica() {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    const ac = new AC(), out = ac.createGain(), dest = ac.createMediaStreamDestination ? ac.createMediaStreamDestination() : null;
+    out.gain.value = .9; out.connect(ac.destination); if (dest) out.connect(dest); ac.resume();
+    const N = [261.6, 329.6, 392, 523.3, 220, 261.6, 329.6, 440, 174.6, 220, 261.6, 349.2, 196, 246.9, 293.7, 392]; let k = 0;
+    const toca = () => { const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = N[k++ % N.length] * 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + 1.1); o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.15); };
+    toca(); const id = setInterval(toca, 380);
+    return { pista: dest ? dest.stream.getAudioTracks()[0] : null, parar: () => { clearInterval(id); ac.close(); } };
+  }
+  function rotulo(t, sub) {
+    let d = $('vj-rot');
+    if (!t) { if (d) d.remove(); return; }
+    if (!d) { d = document.createElement('div'); d.id = 'vj-rot'; document.body.appendChild(d); }
+    d.innerHTML = '<b>' + esc(t) + '</b><span>' + esc(sub || '') + '</span>';
+  }
+  function finGrab() { const g = grab; grab = null; rotulo(); if (g) g.fin(); }
+  /* Video real: graba la pantalla mientras corre el recorrido. Donde el navegador no deja (celulares), queda el
+     modo presentación con música y textos para usar el grabador de pantalla del teléfono. */
+  async function videoReal(v) {
+    const m = musica(), md = navigator.mediaDevices;
+    let pantalla = null, rec = null; const trozos = [];
+    if (md && md.getDisplayMedia && window.MediaRecorder) {
+      try { pantalla = await md.getDisplayMedia({ video: { frameRate: { ideal: 60 } }, audio: false, preferCurrentTab: true }); }
+      catch (e) { if (m) m.parar(); toast('No se permitió grabar la pantalla'); return; }
+    } else if (!confirm('Este celular no deja que la página grabe la pantalla. Enciende el grabador de pantalla del teléfono (con sonido del sistema) y toca Aceptar para empezar el recorrido.')) { if (m) m.parar(); return; }
+    closeModal();
+    if (pantalla) {
+      const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+      const flujo = new MediaStream(pantalla.getVideoTracks().concat(m && m.pista ? [m.pista] : []));
+      rec = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 8000000 });
+      rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
+      rec.onstop = () => {
+        pantalla.getTracks().forEach((t) => t.stop()); if (m) m.parar();
+        const ext = tipo.indexOf('mp4') >= 0 ? 'mp4' : 'webm', url = URL.createObjectURL(new Blob(trozos, { type: tipo.split(';')[0] }));
+        modal('<h3>🎥 Video grabado</h3><a class="hb-btn" id="vr-d" style="text-decoration:none;display:block;text-align:center">⬇️ Descargar video</a><button class="hb-btn ghost" id="vr-x" type="button">Cerrar</button>');
+        $('vr-d').href = url; $('vr-d').download = 'nuestro-viaje-real.' + ext; $('vr-x').onclick = closeModal;
+      };
+      rec.start(1000);
+      pantalla.getVideoTracks()[0].addEventListener('ended', () => { if (viajeOn) mapViaje(); });
+    }
+    grab = { fin: () => { if (rec) { if (rec.state !== 'inactive') rec.stop(); } else if (m) m.parar(); } };
+    rotulo('Nuestro viaje 💖', v.length + ' lugares juntos');
+    setTimeout(() => { if (grab) mapViaje(); }, 1500);
   }
   function mapViaje() {
     const v = lugVisitados().filter((l) => !mapYear || placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)), b = $('hb-pl');
-    if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; return; }
+    if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; finGrab(); return; }
     if (v.length < 2) { toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
     viajeOn = true; if (b) b.textContent = '⏹ Detener'; if (!routeLine) mapRuta(); let i = 0;
-    const vivo = () => { if (!viajeOn || !map || cur !== 'lugares' || !$('hb-map')) { viajeOn = false; return false; } return true; };
+    const vivo = () => { if (!viajeOn || !map || cur !== 'lugares' || !$('hb-map')) { viajeOn = false; finGrab(); return false; } return true; };
     const ir = (id) => { const e = $(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     const luego = (ms, fn) => { viajeT = setTimeout(() => { if (vivo()) fn(); }, ms); };
     const paso = () => {
-      if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje'; finViaje(v); return; }
+      if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje';
+        if (grab) { rotulo('Esos son nuestros viajes ' + (mapYear ? 'de ' + mapYear : 'de este año'), '💖'); setTimeout(finGrab, 3500); } else finViaje(v);
+        return; }
       ir('hb-map'); const l = v[i++];
-      luego(700, () => { showPlace(l.id, true); window.FX && FX.pagina && FX.pagina('rec');
+      luego(700, () => { showPlace(l.id, true); if (grab) rotulo(l.nombre, fmtDate(placeDates(l)[0])); window.FX && FX.pagina && FX.pagina('rec');
         luego(2200, () => { ir('hb-pd'); luego(3800, paso); }); });
     };
     paso();
   }
   function finViaje(v) {
     const cual = mapYear ? 'de ' + mapYear : 'de este año';
-    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar video</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
-    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual);
+    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar animación</button><button class="hb-btn" id="vj-real" type="button">🎥 Grabar video real (con sonido)</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
+    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual); $('vj-real').onclick = () => videoReal(v);
   }
   /* Video del recorrido: se dibuja en un lienzo y se graba en el propio dispositivo. */
   async function videoViaje(v, cual) {

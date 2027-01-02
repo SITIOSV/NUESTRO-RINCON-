@@ -3100,3 +3100,18 @@ html[data-da="pulse"]:not(.no-anim) body::before { background: radial-gradient(e
 .hb-map-wrap > * { min-width: 0; max-width: 100%; }
 .hb-map-wrap .hb-list > .hb-item { flex: 0 0 auto; height: auto; min-height: max-content; }
 @media (max-width: 640px) { .hb-map-wrap { grid-template-columns: minmax(0, 1fr); } }
+
+/* Mapa: colores y contraste según el estilo, pines cuadrados grandes */
+#hb-map { --pin: #c2185b; --pin-borde: #fff; }
+#hb-map[data-base="dark"] { --pin: #ffd54a; --pin-borde: #1a0a12; }
+#hb-map[data-base="sat"] { --pin: #00e5ff; --pin-borde: #00222a; }
+#hb-map[data-base="dark"] .hb-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(1.2) contrast(1.2) saturate(1.5); }
+#hb-map[data-base="osm"] .leaflet-tile-pane { filter: saturate(1.35) contrast(1.15); }
+#hb-map[data-base="sat"] .leaflet-tile-pane { filter: contrast(1.15) saturate(1.2); }
+#hb-map .lp { width: 64px; height: 76px; }
+#hb-map .lp::after { background: var(--pin); width: 18px; height: 18px; }
+#hb-map .lp-i { width: 64px; height: 64px; border-radius: 12px; border: 4px solid var(--pin); box-shadow: 0 0 0 2px var(--pin-borde); font-size: 1.8rem; }
+#hb-map .lp.sel .lp-i { box-shadow: 0 0 0 3px var(--pin-borde), 0 0 0 9px var(--pin); }
+#hb-map .lp-c { width: 58px; height: 58px; border-radius: 14px; font-size: 1.3rem; background: var(--pin); color: var(--pin-borde); border: 4px solid var(--pin-borde); }
+#vj-rot { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem); z-index: 60; pointer-events: none; text-align: center; padding: .8rem 1rem; background: rgba(15,4,10,.82); color: #fff; }
+#vj-rot b { display: block; font-size: 1.5rem; color: #f6d78b; }
