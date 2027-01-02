@@ -3090,3 +3090,6 @@ html[data-da="pulse"]:not(.no-anim) body::before { background: radial-gradient(e
 #hb-rt.on, #hb-pl.on { background: rgba(var(--accent-rgb, 255, 107, 157), .25); }
 .hb-map-wrap .leaflet-container { font-family: inherit; background: #120a12; }
 .hb-map-wrap .leaflet-control-attribution { font-size: .6rem; opacity: .7; }
+
+/* Mapa oscuro sin clave: teselas de OpenStreetMap oscurecidas */
+.hb-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }

@@ -68,12 +68,19 @@
   })();
   const dQ = []; let dRun = 0;
   const imgsDe = (id) => Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((x) => (x.getAttribute('src') || '').endsWith('#drive_' + id));
-  function dPump() { while (dRun < 4 && dQ.length) { const id = dQ.shift(); dRun++; dLoad(id).then(() => { dRun--; dPump(); }, () => { dRun--; dPump(); }); } }
-  async function dLoad(id) {
-    let d = await idb.get(id);
-    if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); if (j && j.ok && j.data) { d = j.data; if (d.length < 450000) idb.set(id, d); } }
-    if (d) { driveCache[id] = d; imgsDe(id).forEach((x) => { x.src = d; }); }
-    driveBusy[id] = false;
+  let sinLote = false, dSched = false;
+  function dPon(id, d) { if (d) { driveCache[id] = d; if (d.length < 450000) idb.set(id, d); imgsDe(id).forEach((x) => { x.src = d; }); } driveBusy[id] = false; }
+  function dPump() { if (dSched) return; dSched = true; setTimeout(() => { dSched = false; while (dRun < (sinLote ? 8 : 3) && dQ.length) { dRun++; dLote(dQ.splice(0, sinLote ? 1 : 6)).catch(() => {}).then(() => { dRun--; dPump(); }); } }, 30); }
+  /* Varias fotos en una sola petición. Si Apps Script aún es la versión anterior, vuelve a pedirlas una por una. */
+  async function dLote(ids) {
+    const faltan = [];
+    await Promise.all(ids.map(async (id) => { const d = await idb.get(id); if (d) { driveCache[id] = d; imgsDe(id).forEach((x) => { x.src = d; }); driveBusy[id] = false; } else faltan.push(id); }));
+    if (faltan.length > 1 && !sinLote) {
+      const j = await api('GET', { action: 'foto_drive_lote', ids: faltan.join(',') }).catch(() => null);
+      if (j && j.ok && j.fotos) { faltan.splice(0).forEach((id) => { if (j.fotos[id]) dPon(id, j.fotos[id]); else faltan.push(id); }); }
+      else if (j && j.error === 'accion') sinLote = true;
+    }
+    for (const id of faltan) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); dPon(id, j && j.ok ? j.data : ''); }
   }
   let dIO = null;
   function dVer(im) {
@@ -87,14 +94,14 @@
     const imgs = Array.from(document.querySelectorAll('#hub img, #hb-viewer img')).filter((im) => /#drive_/.test(im.getAttribute('src') || ''));
     if (!imgs.length) return;
     if (!('IntersectionObserver' in window)) { imgs.forEach(dVer); return; }
-    dIO = dIO || new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { dIO.unobserve(e.target); dVer(e.target); } }), { rootMargin: '400px 0px' });
+    dIO = dIO || new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { dIO.unobserve(e.target); dVer(e.target); } }), { rootMargin: '1200px 0px' });
     imgs.forEach((im) => { const id = (im.getAttribute('src') || '').split('#drive_')[1]; if (driveCache[id]) { im.src = driveCache[id]; } else if (im.closest && im.closest('#hb-viewer')) dVer(im); else dIO.observe(im); });
   }
   let hyT = null; const queueHydrate = () => { clearTimeout(hyT); hyT = setTimeout(hydrate, 120); };
 
   /* Textos del modal de carga según la acción (todo lo que el usuario inicia bloquea la pantalla con un mensaje). */
   const BUSY_TXT = { admin_entrar: 'Verificando la clave…', correo_set: 'Guardando tu correo…', correos_leer: 'Leyendo los correos…', correos_guardar: 'Guardando correos…', correo_prueba: 'Enviando el correo de prueba…', ella_admin_leer: 'Leyendo…', mapa_resolver: 'Leyendo el enlace de Google Maps…', sorpresa_set: 'Cambiando la sorpresa del 12…', ella_admin_set: 'Guardando…', recordatorios_activar: 'Activando los avisos diarios…', config_guardar: 'Guardando…', fb_sync: 'Copiando las cartas a Firebase…', foto_subir: 'Subiendo la foto… no cierres la página', foto_guardar: 'Guardando la foto…', foto_borrar: 'Borrando la foto…', foto_drive_admin: 'Cargando la foto…', lugar_guardar: 'Guardando el lugar…', lugar_borrar: 'Borrando el lugar…', categoria_agregar: 'Agregando la categoría…', fecha_guardar: 'Guardando la fecha…', fecha_borrar: 'Borrando la fecha…', carta_leer: 'Abriendo la carta…', carta_guardar: 'Guardando la carta…', cartas_importar: 'Importando cartas…', carta_dia: 'Abriendo tu carta…', pend_listar: 'Buscando pendientes…', pend_aprobar: 'Aprobando…', pend_rechazar: 'Rechazando…', pend_nota: 'Enviando tu recuerdo…', pend_foto: 'Enviando tu foto…', bloqueo_set: 'Aplicando el bloqueo…', start_site: 'Reactivando el sitio…', stop_site: 'Bloqueando el sitio…', estado: 'Leyendo el estado…', sistema_estado: 'Revisando el sistema…', sistema_reparar: 'Reparando datos…', carta_correo_prueba: 'Enviando la prueba…', meta_guardar: 'Guardando la meta…', meta_borrar: 'Borrando…', capsula_borrar: 'Borrando…', cancion_guardar: 'Guardando la canción…', cancion_borrar: 'Borrando…', aniv_guardar: 'Guardando…' };
-  const QUIET = { fb_estado: 1, fav: 1, foto_drive: 1, meta_toggle: 1 };            // se pintan al instante o van en segundo plano
+  const QUIET = { fb_estado: 1, fav: 1, foto_drive: 1, foto_drive_lote: 1, meta_toggle: 1 };            // se pintan al instante o van en segundo plano
   const BUSY_GET = { carta_dia: 1 };                  // lecturas que sí inicia el usuario con un clic
   /* ---- Firebase (plan gratis): cartas rápidas y "visto". Cualquier fallo cae a Apps Script, como siempre. ---- */
   const FBC = window.NR_FIREBASE_CONFIG || null;
@@ -465,7 +472,7 @@
         return '';
       },
       adviento: () => {
-        const t = todayStr(); if (!FN().adviento || (!admin && !advVisible(t))) return '';
+        const t = todayStr(); if (!FN().adviento || !advVisible(t)) return '';
         const n = t >= advY(t) + '-12-01' && t <= advY(t) + '-12-24' ? Number(t.slice(8)) : 0;
         return '<div class="hb-card av-home"><h3>🎄 Calendario de adviento</h3><p>' + (n ? 'Hoy se abre la ventana del <b>' + n + '</b> 🎁' : t < advY(t) + '-12-01' ? '(Vista previa: aparece para ella el 1 de diciembre)' : 'Puedes volver a ver todas las ventanas 💖') + '</p><button class="hb-btn" data-go="adviento" type="button">🎄 Abrir el calendario</button></div>';
       },
@@ -1101,12 +1108,12 @@
   /* ================= v18 · Mapa de lugares con fotos: pines con miniatura, agrupación, ruta y filtros ================= */
   let cluster = null, baseLayer = null, routeLine = null, viajeT = 0, viajeOn = false, mapYear = '';
   let mapBase = 'dark'; try { mapBase = localStorage.getItem('hb_map_base') || 'dark'; } catch (e) {}
-  const MAP_BASES = { osm: ['🗺️ Mapa', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', ''], dark: ['🌙 Oscuro', 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', '© OpenStreetMap © CARTO', 'abcd'], sat: ['🛰️ Satélite', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imágenes © Esri', ''] };
+  const MAP_BASES = { osm: ['🗺️ Mapa', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', ''], dark: ['🌙 Oscuro', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', ''], sat: ['🛰️ Satélite', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imágenes © Esri', ''] };
   const MAP_ORD = ['dark', 'osm', 'sat'];
   function mapBaseSet(k) {
     if (!map || !window.L || !MAP_BASES[k]) return; mapBase = k; try { localStorage.setItem('hb_map_base', k); } catch (e) {}
     if (baseLayer) { try { map.removeLayer(baseLayer); } catch (e) {} }
-    const b = MAP_BASES[k], o = { maxZoom: 19, attribution: b[2], referrerPolicy: 'origin' }; if (b[3]) o.subdomains = b[3];
+    const b = MAP_BASES[k], o = { maxZoom: 19, attribution: b[2], referrerPolicy: 'origin' }; if (b[3]) o.subdomains = b[3]; if (k === 'dark') o.className = 'hb-tiles-dark';
     baseLayer = window.L.tileLayer(b[1], o).addTo(map); baseLayer.bringToBack && baseLayer.bringToBack();
     const bt = $('hb-sat'); if (bt) bt.textContent = MAP_BASES[MAP_ORD[(MAP_ORD.indexOf(k) + 1) % MAP_ORD.length]][0];
   }
@@ -1372,7 +1379,7 @@
   }
   const advY = (t) => String(t || todayStr()).slice(0, 4);
   const advVisible = (t) => { t = t || todayStr(); return t >= advY(t) + '-12-01' && t <= advY(t) + '-12-31'; };
-  const featOn = (p) => (!p[5] || FN()[p[5]]) && (p[0] !== 'adviento' || admin || advVisible()) && (p[0] !== 'resumen' || admin || todayStr().slice(5) === '12-31' || P_ANIO());
+  const featOn = (p) => (!p[5] || FN()[p[5]]) && (p[0] !== 'adviento' || advVisible()) && (p[0] !== 'resumen' || admin || todayStr().slice(5) === '12-31' || P_ANIO());
   const P_ANIO = () => { const t = todayStr(); return t > '2026-12-31'; };
   const emptyHtml = (ico, t, s) => '<div class="hb-empty"><div class="ei" aria-hidden="true">' + ico + '</div><b>' + esc(t) + '</b><p>' + esc(s || '') + '</p></div>';
   const skelHtml = () => '<div class="hb-skel"></div><div class="hb-skel s2"></div><div class="hb-skel s3"></div>';
@@ -1645,7 +1652,7 @@
     h.innerHTML = '<div class="hb-card"><h3>💌 Calendario de cartas</h3><p class="hb-small">' + fmtDate(L.inicio) + ' → ' + fmtDate(L.fin) + ' · <b>' + leidas.length + '</b> abiertas de ' + disp.length + ' disponibles · ' + fut + ' por llegar</p><p class="hb-small">✅ abierta · 💌 sin abrir · 👀 futura (solo tú la ves) · 🔐 bloqueada por ti hasta habilitarla · 🔒 sin escribir · toca un día para ver la carta</p><div id="ad-cal"></div></div>' +
       (A.resp ? adRespuestas(A.resp).replace('Respuestas de ella', 'Respuestas de ella a las cartas') : '') +
       '<div class="hb-card"><h3>🕘 Últimas lecturas</h3>' + (rec.length ? rec.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + ' · ' + esc(c.titulo || '') + '<small>' + (c.veces > 1 ? 'la abrió ' + c.veces + ' veces · ' : '') + 'última vez: ' + esc(fmtTs(c.ultima)) + '</small></button>').join('') : '<p class="hb-small">Todavía no hay lecturas registradas.</p>') + '</div>' +
-      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
+      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><a class="hb-btn ghost" style="text-decoration:none" href="adviento.html">🎄 Editar adviento</a><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
     wireAdCards(h);
     calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.bloqueada) return '🔐'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));

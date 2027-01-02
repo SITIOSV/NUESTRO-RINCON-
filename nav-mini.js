@@ -3,6 +3,7 @@
   'use strict';
   if (window.__navMini) return; window.__navMini = true;
   var PAGES = [['index.html', '🏠', 'Inicio', ''], ['cartas.html', '💌', 'Cartas', 'cartas'], ['fotos.html', '🖼️', 'Fotos', 'fotos'], ['lugares.html', '📍', 'Lugares', 'lugares'], ['fechas.html', '📅', 'Fechas', ''], ['adviento.html', '🎄', 'Adviento', 'adviento'], ['resumen.html', '✨', 'Nuestro año', 'resumen']];
+  if (!window.HBFecha || window.HBFecha.ymd().slice(5, 7) !== '12') { var mes = new Date(Date.now() - 216e5).getUTCMonth(); if (mes !== 11) PAGES = PAGES.filter(function (x) { return x[3] !== 'adviento'; }); }
   var nb = {}; try { var j = JSON.parse(localStorage.getItem('hub_nb') || 'null'); var hoy = window.HBFecha ? window.HBFecha.ymd() : ''; if (j && j.d === hoy) nb = j.v || {}; } catch (e) {}
   var css = '#nm-b{position:fixed;left:.8rem;bottom:.8rem;z-index:50;width:2.8rem;height:2.8rem;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.45);color:#fff;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(6px)}' +
     '#nm-p{position:fixed;left:.8rem;bottom:4.2rem;z-index:50;display:none;flex-direction:column;gap:.2rem;min-width:11rem;padding:.5rem;border-radius:14px;background:rgba(20,10,20,.88);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(10px)}' +

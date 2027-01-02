@@ -300,3 +300,9 @@
 .ia-caja .ia-bill, .ia-globo .ia-bill, .ia-pola .ia-bill, .ia-lat .ia-bill { position: absolute; left: 0; right: 0; text-align: center; opacity: 0; transform: translateY(14px) scale(.96); transition: opacity 1.3s ease, transform 1.3s ease; z-index: 2; }
 .ia-caja .ia-bill.show, .ia-globo .ia-bill.show, .ia-pola .ia-bill.show, .ia-lat .ia-bill.show { opacity: 1; transform: none; }
 .ia-globo .ia-gl-t .ia-date { color: #fff; text-shadow: 0 2px 14px rgba(0,30,90,.8); }
+
+/* Polaroid con fotos reales */
+.ia-pimg { position: relative; overflow: hidden; }
+.ia-pimg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s; }
+.ia-pimg img.on { opacity: 1; }
+.ia-pimg.con span { visibility: hidden; }

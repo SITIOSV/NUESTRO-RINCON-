@@ -185,6 +185,31 @@
     return { stop: T.clear };
   }
 
+  /* Hasta 3 fotos al azar: las de Drive ya guardadas en este dispositivo y las de la carpeta fotos/. */
+  function fotosReales() {
+    const mezcla = (a) => a.sort(() => Math.random() - .5);
+    const carpeta = fetch('fotos/lista.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((j) => (Array.isArray(j) ? j : j.fotos || []).map((n) => 'fotos/' + encodeURIComponent(n))).catch(() => []);
+    const drive = new Promise((res) => {
+      try {
+        const r = indexedDB.open('hub_fotos', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('f');
+        r.onerror = () => res([]);
+        r.onsuccess = () => {
+          const st = r.result.transaction('f', 'readonly').objectStore('f'), k = st.getAllKeys();
+          k.onerror = () => res([]);
+          k.onsuccess = () => {
+            const ids = mezcla(k.result).slice(0, 3), out = [];
+            if (!ids.length) return res(out);
+            const t = r.result.transaction('f', 'readonly');
+            ids.forEach((id) => { const q = t.objectStore('f').get(id); q.onsuccess = () => { if (q.result && q.result.d) out.push(q.result.d); }; });
+            t.oncomplete = () => res(out); t.onerror = () => res(out);
+          };
+        };
+      } catch (e) { res([]); }
+    });
+    return Promise.all([carpeta, drive]).then(([a, b]) => mezcla(a.concat(b)).slice(0, 3));
+  }
+
   /* ---------- 8) POLAROID ---------- */
   function polaroid(host, c) {
     const T = timers();
@@ -192,13 +217,26 @@
     host.innerHTML = '<div class="ia-glow"></div><div class="ia-flashw"></div><div class="ia-pc"><div class="ia-pf"><div class="ia-pimg"><span>♥</span></div><div class="ia-pcap"><b>' + c.dia + ' de ' + c.mes + ' de ' + c.anio + '</b><small>tú y yo</small></div></div></div>' +
       '<div class="ia-bill"><small>Un momento más para guardar</small></div>';
     const pc = host.querySelector('.ia-pc'), bill = host.querySelector('.ia-bill'), fw = host.querySelector('.ia-flashw');
-    if (c.RM) { pc.classList.add('in', 'dev'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: T.clear }; }
+    const marco = host.querySelector('.ia-pimg');
+    let vivo = true;
+    fotosReales().then((lista) => {
+      if (!vivo) return;
+      lista.forEach((url, i) => {
+        const im = new Image(); im.alt = '';
+        im.onload = () => { marco.classList.add('con'); if (!marco.querySelector('img.on')) im.classList.add('on'); };
+        im.onerror = () => im.remove();
+        marco.appendChild(im); im.src = url;
+        if (i) T.at(1800 + i * 1300, () => { if (im.naturalWidth) { marco.querySelectorAll('img').forEach((x) => x.classList.remove('on')); im.classList.add('on'); } });
+      });
+    });
+    const parar = () => { vivo = false; T.clear(); };
+    if (c.RM) { pc.classList.add('in', 'dev'); bill.classList.add('show'); T.at(1500, c.fin); return { stop: parar }; }
     T.at(500, () => { fw.classList.add('go'); c.tono(1400, .04, 'square', .02); c.tono(700, .06, 'square', .02); });
     T.at(700, () => { pc.classList.add('in'); c.tono(300, .35, 'sawtooth', .015); });
     T.at(1500, () => { pc.classList.add('dev'); });
     T.at(3400, () => { bill.classList.add('show'); c.chime(); });
     T.at(6000, c.fin);
-    return { stop: T.clear };
+    return { stop: parar };
   }
 
   /* ---------- 9) LATIDO ---------- */
