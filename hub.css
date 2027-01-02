@@ -3142,6 +3142,14 @@ html[data-da="pulse"]:not(.no-anim) body::before { background: radial-gradient(e
 #hb-modal .vp-f[aria-pressed="true"] { border-color: var(--accent); }
 #hb-modal .vp-f[aria-pressed="true"] img { opacity: 1; }
 #hb-modal .vp-f[aria-pressed="true"]::after { content: '✓'; position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #1a0a12; font-weight: 700; line-height: 22px; }
+#hb-modal .vp-tx { display: flex; flex-direction: column; gap: .4rem; margin-top: .5rem; }
+#hb-modal .vp-r { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+#hb-modal .vp-r img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; flex: 0 0 auto; }
+#hb-modal .vp-r input { flex: 1 1 calc(100% - 52px); min-width: 0; width: auto; margin: 0; font-size: 16px; }
+#hb-modal .vp-r button { font: inherit; font-size: .74rem; min-height: 44px; margin-left: auto; padding: 0 .7rem; color: var(--accent-soft); background: var(--surface); border: 1px solid rgba(var(--accent-rgb), .5); border-radius: 999px; cursor: pointer; }
+#hb-modal .vp-g.off .vp-tx { opacity: .3; pointer-events: none; }
+#hb-modal .vp-prev { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: 12px; background: rgba(8,2,6,.96); color: var(--text); }
+#hb-modal .vp-prev canvas { height: min(70vh, 160vw); max-width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; border: 1px solid var(--line-strong); }
 #hb-modal .vp-pie { position: sticky; bottom: -1.2rem; display: flex; flex-wrap: wrap; gap: 0 .5rem; margin: 0 -1.2rem -1.2rem; padding: .6rem 1.2rem 1rem; background: #170811; border-top: 1px solid var(--line); flex: 0 0 auto; }
 #hb-modal .vp-pie > span { flex: 0 0 100%; }
 #hb-modal .vp-pie .hb-btn { width: auto; margin-top: .4rem; flex: 1 1 0; }

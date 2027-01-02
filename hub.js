@@ -1325,18 +1325,118 @@ preparar(); return (t)=>{ dibujar(t); return c; };
   /* Proyección Web Mercator en el rango 0..1 */
   const vidXY = (l) => { const r = Math.max(-85, Math.min(85, l.lat)) * Math.PI / 180; return [(l.lng + 180) / 360, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2]; };
 
+  /* ---- Piezas que usan igual el video y la vista previa (así lo que se ve antes es lo que sale) ---- */
+  const VW = 720, VH = 1280, VCY = 600;   // VCY: altura de pantalla donde queda el punto enfocado
+  const vidImg = (src, cors) => new Promise((res) => { if (!src) return res(null); const im = new Image(); if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'origin'; } const t = setTimeout(() => res(null), 12000); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = src; });
+  const vidDrive = async (id) => { let d = await idb.get(id); if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); d = j && j.ok ? j.data : null; if (d && d.length < 450000) idb.set(id, d); } return d; };
+  /* Las fotos se reducen antes de usarlas para que el teléfono no se quede sin memoria. */
+  const vidAchica = (im, max) => { if (!im) return null; const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; };
+  const vidFoto = async (p) => { if (!/^drive_/.test(p.archivo)) return vidAchica(await vidImg(FOTOS_DIR + encodeURIComponent(p.archivo)), 1100); let d = await vidDrive(p.archivo.slice(6)); if (!d && p.miniatura) d = await vidDrive(p.miniatura); return vidAchica(await vidImg(d), 1100); };
+  function vidVisibles(base, cam, fn) {
+    const zMax = base === 'sat' ? 18 : 19, z = Math.max(0, Math.min(zMax, cam.vuela ? 2 * Math.round(cam.z / 2) : Math.round(cam.z))), n = Math.pow(2, z), lado = 256 * Math.pow(2, cam.z - z);
+    const ox = VW / 2 - cam.x * n * lado, oy = VCY - cam.y * n * lado;
+    for (let tx = Math.floor(-ox / lado); tx * lado + ox < VW; tx++) for (let ty = Math.max(0, Math.floor(-oy / lado)); ty < n && ty * lado + oy < VH; ty++) fn(z, ((tx % n) + n) % n, ty, tx * lado + ox, ty * lado + oy, lado);
+  }
+  async function vidTeselas(base, usa, teselas, sigue) {
+    const cola = [];
+    usa.forEach((t, clave) => { const ya = teselas.get(clave); if (ya) { teselas.delete(clave); teselas.set(clave, ya); } else cola.push([clave, t]); });
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (cola.length && sigue()) {
+        const [clave, t] = cola.shift(), im = await vidImg(vidTesela(base, t[0], t[1], t[2]), true);
+        if (im) teselas.set(clave, vidTinte(im, base));
+      }
+    }));
+  }
+  function vidMapa(g, base, teselas, cam) {
+    g.fillStyle = base === 'osm' ? '#dfdad3' : '#17101a'; g.fillRect(0, 0, VW, VH);
+    vidVisibles(base, cam, (z, x, y, dx, dy, lado) => {
+      for (let s = 0; s <= z && s < 8; s++) {   // si falta una tesela, se usa la de un nivel más lejano
+        const t = teselas.get((z - s) + '/' + (x >> s) + '/' + (y >> s)); if (!t) continue;
+        const parte = 256 / (1 << s); g.drawImage(t, (x % (1 << s)) * parte, (y % (1 << s)) * parte, parte, parte, dx, dy, lado + 1, lado + 1); return;
+      }
+    });
+  }
+  const vidPantalla = (cam, p) => { const s = 256 * Math.pow(2, cam.z); return [VW / 2 + (p[0] - cam.x) * s, VCY + (p[1] - cam.y) * s]; };
+  /* Líneas entre lugares. hasta = cuántos tramos van dibujados (admite decimales). */
+  function vidLineas(g, base, P, cam, hasta, punta) {
+    if (hasta <= 0 || P.length < 2) return;
+    const S = P.map((p) => vidPantalla(cam, p)), pts = [S[0]];
+    for (let i = 1; i < S.length && i - 1 < hasta; i++) { const t = Math.min(1, hasta - (i - 1)); pts.push([S[i - 1][0] + (S[i][0] - S[i - 1][0]) * t, S[i - 1][1] + (S[i][1] - S[i - 1][1]) * t]); }
+    const traza = () => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
+    g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = VID_BASES[base][2]; g.lineWidth = 16; traza();
+    g.strokeStyle = VID_BASES[base][1]; g.lineWidth = 9; g.setLineDash([22, 16]); traza(); g.restore();
+    if (punta) { const f = pts[pts.length - 1]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '56px system-ui, sans-serif'; g.fillStyle = '#ff4d7d'; g.fillText('💖', f[0], f[1]); g.textBaseline = 'alphabetic'; }
+  }
+  const vidCaja = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  /* Parte un texto en renglones que caben en el ancho (también corta palabras larguísimas). */
+  function vidRenglones(g, t, ancho, max) {
+    const L = [''];
+    String(t).trim().split(/\s+/).forEach((w) => {
+      const u = L[L.length - 1] ? L[L.length - 1] + ' ' + w : w;
+      if (g.measureText(u).width <= ancho) { L[L.length - 1] = u; return; }
+      if (L[L.length - 1]) L.push('');
+      Array.from(w).forEach((ch) => { if (g.measureText(L[L.length - 1] + ch).width > ancho) L.push(''); L[L.length - 1] += ch; });
+    });
+    return L.slice(0, max);
+  }
+  function vidTexto(g, t, y, tam, col) { g.textAlign = 'center'; g.fillStyle = col || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; vidRenglones(g, t, VW - 100, 4).forEach((q, k) => g.fillText(q, VW / 2, y + k * tam * 1.2, VW - 80)); }
+  const vidTitulo = (g, t) => { g.fillStyle = 'rgba(20,6,12,.82)'; vidCaja(g, 30, 40, VW - 60, 88, 26); g.fill(); vidTexto(g, t, 97, 36, '#f6d78b'); };
+  /* Tarjeta de abajo: nombre del lugar, fecha y, si lo escribieron, su texto. Devuelve dónde empieza. */
+  function vidRotulo(g, nombre, fecha, texto) {
+    g.font = '500 32px system-ui, sans-serif';
+    const L = texto && texto.trim() ? vidRenglones(g, texto, VW - 120, 4) : [];
+    if (!nombre && !L.length) return 1240;
+    const alto = (nombre ? 180 : 44) + (L.length ? L.length * 42 + (nombre ? 12 : 0) : 0), y = 1240 - alto;
+    g.fillStyle = 'rgba(20,6,12,.85)'; vidCaja(g, 30, y, VW - 60, alto, 28); g.fill(); g.textAlign = 'center';
+    if (nombre) { g.fillStyle = '#fff'; g.font = '700 42px system-ui, sans-serif'; g.fillText(nombre, VW / 2, y + 75, VW - 100); vidTexto(g, fecha, y + 136, 30, '#f6d78b'); }
+    g.textAlign = 'center'; g.fillStyle = '#ffe9f0'; g.font = '500 32px system-ui, sans-serif';
+    L.forEach((q, k) => g.fillText(q, VW / 2, y + (nombre ? 192 : 52) + k * 42, VW - 90));
+    return y;
+  }
+  /* Foto con marco blanco encima del fondo, con su tarjeta. a = avance de la escena (0..1). */
+  function vidRecuerdo(g, im, pie, a) {
+    const conLugar = !!pie.nombre;
+    g.globalAlpha = 1; const arriba = vidRotulo(g, pie.nombre, pie.fecha, pie.texto) - 30;
+    const e = Math.min((conLugar ? 620 : 660) / im.width, Math.min(conLugar ? 820 : 940, arriba - 188) / im.height) * (1 + a * .04), w = im.width * e, h = im.height * e, cy = (160 + arriba) / 2;
+    g.globalAlpha = Math.min(1, a * 5); g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 30; g.fillStyle = '#fff'; g.fillRect((VW - w) / 2 - 14, cy - h / 2 - 14, w + 28, h + 28); g.restore();
+    g.drawImage(im, (VW - w) / 2, cy - h / 2, w, h); g.globalAlpha = 1;
+  }
+  const vidLeeTextos = () => { try { return JSON.parse(localStorage.getItem('hb_video_textos') || '{}') || {}; } catch (e) { return {}; } };
+  const vidGuardaTextos = (t) => { try { localStorage.setItem('hb_video_textos', JSON.stringify(t)); } catch (e) {} };
+
+  /* Vista previa de una foto tal como saldrá en el video. */
+  async function vidVistaPrevia(p, lugares, op) {
+    const m = $('hb-modal'), ov = document.createElement('div'); ov.className = 'vp-prev';
+    ov.innerHTML = '<canvas width="' + VW + '" height="' + VH + '" aria-label="Vista previa"></canvas><p class="hb-small">Cargando la vista previa…</p><button class="hb-btn" type="button">← Volver</button>';
+    m.appendChild(ov); ov.querySelector('button').onclick = () => ov.remove(); ov.querySelector('button').focus();
+    const cv = ov.querySelector('canvas'), g = cv.getContext('2d'), aviso = ov.querySelector('p'), sigue = () => ov.isConnected;
+    g.fillStyle = '#17080f'; g.fillRect(0, 0, VW, VH);
+    const im = await vidFoto(p); if (!sigue()) return;
+    if (!im) { aviso.textContent = 'No se pudo cargar la foto. Revisa tu internet.'; return; }
+    const texto = op.textos[p.archivo] || '', l = lugarById(p.lugar_id), k = lugares.findIndex((x) => l && x.id === l.id);
+    if (k >= 0) {
+      const P = lugares.map(vidXY), cam = { x: P[k][0], y: P[k][1], z: op.zoom + .25 }, usa = new Map(), teselas = new Map();
+      vidVisibles(op.base, cam, (z, x, y) => usa.set(z + '/' + x + '/' + y, [z, x, y]));
+      await vidTeselas(op.base, usa, teselas, sigue); if (!sigue()) return;
+      vidMapa(g, op.base, teselas, cam); vidLineas(g, op.base, P, cam, k, false); g.fillStyle = 'rgba(18,6,13,.72)'; g.fillRect(0, 0, VW, VH);
+      vidRecuerdo(g, im, { nombre: l.nombre, fecha: fmtDate(placeDates(l)[0]), texto }, .5); vidTitulo(g, 'Nuestros recuerdos 📸');
+    } else { vidRecuerdo(g, im, { texto }, .5); vidTitulo(g, 'Más recuerdos 📸'); }
+    aviso.textContent = 'Así se verá en el video.';
+  }
+
   function prepararVideo(v, cual) {
-    const op = { base: VID_BASES[mapBase] ? mapBase : 'dark', zoom: 17, intro: true, sonido: true, lugares: new Set(v.map((l) => l.id)), fotos: new Set() };
+    const op = { base: VID_BASES[mapBase] ? mapBase : 'dark', zoom: 17, intro: true, sonido: true, lugares: new Set(v.map((l) => l.id)), fotos: new Set(), textos: vidLeeTextos() };
     v.forEach((l) => vidFotos(l.id).slice(-3).forEach((p) => op.fotos.add(p.archivo)));
     const sueltas = photos().filter((p) => !v.some((l) => l.id === p.lugar_id));
     const mini = (p) => '<button type="button" class="vp-f" data-f="' + esc(p.archivo) + '" aria-pressed="' + op.fotos.has(p.archivo) + '" aria-label="' + esc(p.nota || 'Foto ' + fmtDate(p.fecha)) + '"><img alt="" loading="lazy" decoding="async" src="' + esc(thumbSrc(p)) + '"></button>';
     const grupo = (titulo, fs, id) => '<div class="vp-g"' + (id ? ' data-g="' + esc(id) + '"' : '') + '><div class="vp-h">' + (id ? '<label><input type="checkbox" data-l="' + esc(id) + '" checked> ' + titulo + '</label>' : '<b>' + titulo + '</b>') + (fs.length ? '<span><button type="button" data-t="1">Todas</button><button type="button" data-t="0">Ninguna</button></span>' : '') + '</div>' +
-      (fs.length ? '<div class="vp-grid">' + fs.map(mini).join('') + '</div>' : '<p class="hb-small">Sin fotos todavía. El lugar sale igual en el mapa.</p>') + '</div>';
+      (fs.length ? '<div class="vp-grid">' + fs.map(mini).join('') + '</div><div class="vp-tx"></div>' : '<p class="hb-small">Sin fotos todavía. El lugar sale igual en el mapa.</p>') + '</div>';
     const p0 = vidXY(v[0]), tz = 13, tx = Math.floor(p0[0] * 8192), ty = Math.floor(p0[1] * 8192);
     modal('<h3>🎬 Preparar mi video</h3>' +
       '<p class="vp-t">1. Elige el mapa</p><div class="vp-maps">' + Object.keys(VID_BASES).map((k) => '<button type="button" class="vp-m" data-m="' + k + '" aria-pressed="' + (k === op.base) + '"><span class="vp-img ' + k + '"><img alt="" referrerpolicy="origin" src="' + esc(vidTesela(k, tz, tx, ty)) + '"></span><b>' + VID_BASES[k][0] + '</b></button>').join('') + '</div>' +
       '<p class="vp-t">2. Acercamiento</p><div class="vp-z">' + VID_ZOOM.map((z) => '<button type="button" class="vp-c" data-z="' + z[0] + '" aria-pressed="' + (z[0] === op.zoom) + '">' + z[1] + '</button>').join('') + '</div>' +
-      '<p class="vp-t">3. Lugares y fotos <small>(toca una foto para ponerla o quitarla)</small></p>' +
+      '<p class="vp-t">3. Lugares y fotos <small>(toca una foto para ponerla o quitarla; abajo puedes escribirle un texto)</small></p>' +
       v.map((l) => grupo('📍 ' + esc(l.nombre) + ' <small>' + fmtDate(placeDates(l)[0]) + '</small>', vidFotos(l.id), l.id)).join('') +
       (sueltas.length ? grupo('📸 Más recuerdos (fotos de otros momentos)', sueltas) : '') +
       '<label class="vp-o"><input type="checkbox" id="vp-in" checked> Empezar con la intro del calendario</label><label class="vp-o"><input type="checkbox" id="vp-so" checked> Con música</label>' +
@@ -1345,22 +1445,35 @@ preparar(); return (t)=>{ dibujar(t); return c; };
     const elegidos = () => v.filter((l) => op.lugares.has(l.id));
     const activas = () => { const vis = new Set(elegidos().map((l) => l.id)), ids = new Set(v.map((l) => l.id)); return photos().filter((p) => op.fotos.has(p.archivo) && (!ids.has(p.lugar_id) || vis.has(p.lugar_id))); };
     const cuenta = () => {
-      const n = elegidos().length, f = activas().length, s = Math.round((op.intro ? 11 : 0) + 9 + n * 6 + f * 2.2);
+      const n = elegidos().length, fs = activas(), f = fs.length, s = Math.round((op.intro ? 11 : 0) + 9 + n * 6 + f * 2.2 + fs.filter((p) => (op.textos[p.archivo] || '').trim()).length * 1.4);
       $('vp-n').textContent = n + (n === 1 ? ' lugar · ' : ' lugares · ') + f + (f === 1 ? ' foto · ' : ' fotos · ') + 'dura cerca de ' + Math.floor(s / 60) + ':' + pad(s % 60);
       $('vp-ok').disabled = !n;
     };
     const marca = (sel, b) => box.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     box.querySelectorAll('.vp-m').forEach((b) => { b.onclick = () => { op.base = b.dataset.m; marca('.vp-m', b); }; });
     box.querySelectorAll('.vp-c').forEach((b) => { b.onclick = () => { op.zoom = Number(b.dataset.z); marca('.vp-c', b); }; });
+    const porArchivo = {}; photos().forEach((p) => { porArchivo[p.archivo] = p; });
+    /* Una fila por cada foto puesta: miniatura, texto y vista previa. */
+    const pintaTextos = (gr) => {
+      const caja = gr.querySelector('.vp-tx'); if (!caja) return;
+      const fs = Array.from(gr.querySelectorAll('.vp-f')).map((b) => porArchivo[b.dataset.f]).filter((p) => p && op.fotos.has(p.archivo));
+      caja.innerHTML = fs.map((p, i) => '<div class="vp-r" data-f="' + esc(p.archivo) + '"><img alt="" src="' + esc(thumbSrc(p)) + '"><input class="hb-in" type="text" maxlength="100" aria-label="Texto de la foto ' + (i + 1) + '" placeholder="Escribe algo (opcional)" value="' + esc(op.textos[p.archivo] || '') + '"><button type="button" aria-label="Vista previa de la foto ' + (i + 1) + '">👁️ Vista previa</button></div>').join('');
+      caja.querySelectorAll('.vp-r').forEach((r) => {
+        const a = r.dataset.f;
+        r.querySelector('input').oninput = (e) => { if (e.target.value.trim()) op.textos[a] = e.target.value; else delete op.textos[a]; vidGuardaTextos(op.textos); cuenta(); };
+        r.querySelector('button').onclick = () => vidVistaPrevia(porArchivo[a], elegidos(), op);
+      });
+      hydrate();
+    };
     const pon = (b, si) => { si ? op.fotos.add(b.dataset.f) : op.fotos.delete(b.dataset.f); b.setAttribute('aria-pressed', String(si)); };
-    box.querySelectorAll('.vp-f').forEach((b) => { b.onclick = () => { pon(b, !op.fotos.has(b.dataset.f)); cuenta(); }; });
-    box.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { b.closest('.vp-g').querySelectorAll('.vp-f').forEach((f) => pon(f, b.dataset.t === '1')); cuenta(); }; });
+    box.querySelectorAll('.vp-f').forEach((b) => { b.onclick = () => { pon(b, !op.fotos.has(b.dataset.f)); pintaTextos(b.closest('.vp-g')); cuenta(); }; });
+    box.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { b.closest('.vp-g').querySelectorAll('.vp-f').forEach((f) => pon(f, b.dataset.t === '1')); pintaTextos(b.closest('.vp-g')); cuenta(); }; });
     box.querySelectorAll('[data-l]').forEach((c) => { c.onchange = () => { c.checked ? op.lugares.add(c.dataset.l) : op.lugares.delete(c.dataset.l); c.closest('.vp-g').classList.toggle('off', !c.checked); cuenta(); }; });
     $('vp-in').onchange = (e) => { op.intro = e.target.checked; cuenta(); };
     $('vp-so').onchange = (e) => { op.sonido = e.target.checked; };
     $('vp-x').onclick = closeModal;
     $('vp-ok').onclick = () => videoViaje(elegidos(), cual, Object.assign({}, op, { elegidas: activas() }));
-    cuenta(); hydrate();
+    box.querySelectorAll('.vp-g').forEach(pintaTextos); cuenta(); hydrate();
   }
 
   /* Aplica a cada tesela los mismos colores que se ven en el mapa de la web. */
@@ -1380,7 +1493,7 @@ preparar(); return (t)=>{ dibujar(t); return c; };
   }
 
   async function videoViaje(v, cual, op) {
-    const W0 = 720, H0 = 1280, CY = 600;   // CY: altura de pantalla donde queda el punto enfocado
+    const W0 = VW, H0 = VH;
     const tipo = window.MediaRecorder && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
     const rapido = window.VideoEncoder && window.VideoFrame;
     if (!rapido && (!tipo || !HTMLCanvasElement.prototype.captureStream)) { toast('Este navegador no permite crear videos. Prueba con Chrome.'); return; }
@@ -1388,23 +1501,18 @@ preparar(); return (t)=>{ dibujar(t); return c; };
     let cancelado = false; const cv = $('vj-c'), g = cv.getContext('2d');
     $('vj-x').onclick = () => { cancelado = true; closeModal(); };
     const sigue = () => !cancelado && cv.isConnected && cv.getClientRects().length > 0;
-    const img = (src, cors) => new Promise((res) => { if (!src) return res(null); const im = new Image(); if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'origin'; } const t = setTimeout(() => res(null), 12000); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = src; });
-    const drive = async (id) => { let d = await idb.get(id); if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); d = j && j.ok ? j.data : null; if (d && d.length < 450000) idb.set(id, d); } return d; };
-    /* Las fotos se reducen antes de usarlas para que el teléfono no se quede sin memoria. */
-    const achica = (im, max) => { if (!im) return null; const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; };
-    const foto = async (p) => { if (!/^drive_/.test(p.archivo)) return achica(await img(FOTOS_DIR + encodeURIComponent(p.archivo)), 1100); let d = await drive(p.archivo.slice(6)); if (!d && p.miniatura) d = await drive(p.miniatura); return achica(await img(d), 1100); };
-
     /* ---- Fotos elegidas ---- */
     const fotosDe = new Map(), pinImg = new Map(); let sueltas = [], cargadas = 0;
     for (const p of op.elegidas) {
       if (!sigue()) return;
       $('vj-e').textContent = 'Preparando foto ' + (++cargadas) + ' de ' + op.elegidas.length + '…';
-      const im = await foto(p); if (!im) continue;
-      if (v.some((l) => l.id === p.lugar_id)) { if (!fotosDe.has(p.lugar_id)) fotosDe.set(p.lugar_id, []); fotosDe.get(p.lugar_id).push(im); } else sueltas.push(im);
+      const im = await vidFoto(p); if (!im) continue;
+      const dato = { im, texto: (op.textos[p.archivo] || '').trim() };
+      if (v.some((l) => l.id === p.lugar_id)) { if (!fotosDe.has(p.lugar_id)) fotosDe.set(p.lugar_id, []); fotosDe.get(p.lugar_id).push(dato); } else sueltas.push(dato);
     }
     for (const l of v) {
-      let im = (fotosDe.get(l.id) || [])[0];
-      if (!im) { const p = lugFoto(l); if (p) { if (p.miniatura) im = achica(await img(await drive(p.miniatura)), 300); else im = await foto(p); } }
+      const primero = (fotosDe.get(l.id) || [])[0]; let im = primero && primero.im;
+      if (!im) { const p = lugFoto(l); if (p) { if (p.miniatura) im = vidAchica(await vidImg(await vidDrive(p.miniatura)), 300); else im = await vidFoto(p); } }
       if (im) pinImg.set(l.id, im);
     }
 
@@ -1425,36 +1533,11 @@ preparar(); return (t)=>{ dibujar(t); return c; };
     };
 
     /* ---- Mapa ---- */
-    const teselas = new Map(), zMax = op.base === 'sat' ? 18 : 19;
-    const visibles = (cam, fn) => {
-      const z = Math.max(0, Math.min(zMax, cam.vuela ? 2 * Math.round(cam.z / 2) : Math.round(cam.z))), n = Math.pow(2, z), lado = 256 * Math.pow(2, cam.z - z);
-      const ox = W0 / 2 - cam.x * n * lado, oy = CY - cam.y * n * lado;
-      for (let tx = Math.floor(-ox / lado); tx * lado + ox < W0; tx++) for (let ty = Math.max(0, Math.floor(-oy / lado)); ty < n && ty * lado + oy < H0; ty++) fn(z, ((tx % n) + n) % n, ty, tx * lado + ox, ty * lado + oy, lado);
-    };
-    const mapa = (cam) => {
-      g.fillStyle = op.base === 'osm' ? '#dfdad3' : '#17101a'; g.fillRect(0, 0, W0, H0);
-      visibles(cam, (z, x, y, dx, dy, lado) => {
-        for (let s = 0; s <= z && s < 8; s++) {   // si falta una tesela, se usa la de un nivel más lejano
-          const t = teselas.get((z - s) + '/' + (x >> s) + '/' + (y >> s)); if (!t) continue;
-          const parte = 256 / (1 << s); g.drawImage(t, (x % (1 << s)) * parte, (y % (1 << s)) * parte, parte, parte, dx, dy, lado + 1, lado + 1); return;
-        }
-      });
-      g.textAlign = 'right'; g.font = '18px system-ui, sans-serif'; g.fillStyle = op.base === 'osm' ? '#333' : '#fff'; g.fillText(MAP_BASES[op.base][2], W0 - 10, H0 - 8);
-    };
-    const pantalla = (cam, p) => { const s = 256 * Math.pow(2, cam.z); return [W0 / 2 + (p[0] - cam.x) * s, CY + (p[1] - cam.y) * s]; };
-    const color = VID_BASES[op.base][1], borde = VID_BASES[op.base][2];
-    /* Líneas entre lugares. hasta = cuántos tramos van dibujados (admite decimales). */
-    const lineas = (cam, hasta, punta) => {
-      if (hasta <= 0 || P.length < 2) return;
-      const S = P.map((p) => pantalla(cam, p)), pts = [S[0]];
-      for (let i = 1; i < S.length && i - 1 < hasta; i++) { const t = Math.min(1, hasta - (i - 1)); pts.push([mezcla(S[i - 1][0], S[i][0], t), mezcla(S[i - 1][1], S[i][1], t)]); }
-      const traza = () => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
-      g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-      g.strokeStyle = borde; g.lineWidth = 16; traza();
-      g.strokeStyle = color; g.lineWidth = 9; g.setLineDash([22, 16]); traza(); g.restore();
-      if (punta) { const f = pts[pts.length - 1]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '56px system-ui, sans-serif'; g.fillStyle = '#ff4d7d'; g.fillText('💖', f[0], f[1]); g.textBaseline = 'alphabetic'; }
-    };
-    const caja = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    const teselas = new Map();
+    const mapa = (cam) => vidMapa(g, op.base, teselas, cam);
+    const pantalla = vidPantalla, color = VID_BASES[op.base][1];
+    const lineas = (cam, hasta, punta) => vidLineas(g, op.base, P, cam, hasta, punta);
+    const caja = (x, y, w, h, r) => vidCaja(g, x, y, w, h, r);
     const cubre = (im, x, y, w, h) => { const k = Math.max(w / im.width, h / im.height), sw = w / k, sh = h / k; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x, y, w, h); };
     /* Pines con foto, como en el mapa de la web, con el nombre debajo si no se enciman. */
     const pines = (cam, escala, foco) => {
@@ -1476,10 +1559,10 @@ preparar(); return (t)=>{ dibujar(t); return c; };
       });
     };
 
-    const texto = (t, y, tam, col) => { g.textAlign = 'center'; g.fillStyle = col || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 100) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 80)); return L.length; };
     const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
-    const titulo = (t) => { g.fillStyle = 'rgba(20,6,12,.82)'; caja(30, 40, W0 - 60, 88, 26); g.fill(); texto(t, 97, 36, '#f6d78b'); };
-    const rotulo = (k) => { g.font = '700 42px system-ui, sans-serif'; g.fillStyle = 'rgba(20,6,12,.85)'; caja(30, 1060, W0 - 60, 180, 28); g.fill(); const n = v[k].nombre; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(n, W0 / 2, 1135, W0 - 100); texto(fmtDate(placeDates(v[k])[0]), 1196, 30, '#f6d78b'); };
+    const titulo = (t) => vidTitulo(g, t);
+    const pieDe = (k, texto) => ({ nombre: v[k].nombre, fecha: fmtDate(placeDates(v[k])[0]), texto });
+    const rotulo = (k) => vidRotulo(g, v[k].nombre, fmtDate(placeDates(v[k])[0]));
 
     /* ---- Escenas ---- */
     const escenas = [];
@@ -1498,37 +1581,29 @@ preparar(); return (t)=>{ dibujar(t); return c; };
         lineas(c, k ? k - 1 + c.m : 0, k > 0 && a < .9); pines(c, .8, a > .75 ? k : -1); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫');
       }, k && fotosDe.has(v[k - 1].id) ? -1 : 0);
       deMapa(2.6, (a) => cerca(k, suave(a) * .25), (c) => { lineas(c, k, false); pines(c, .8, k); titulo(k ? 'Siguiente parada ✈️' : 'Primera parada 💫'); rotulo(k); });
-      (fotosDe.get(l.id) || []).forEach((im, i) => {
+      (fotosDe.get(l.id) || []).forEach((f, i) => {
         const camF = cerca(k, .25);
-        escenas.push({ s: 2.2, camara: () => camF, dir: i ? 0 : 1, d: (a) => {
+        escenas.push({ s: f.texto ? 3.6 : 2.2, camara: () => camF, dir: i ? 0 : 1, d: (a) => {
           mapa(camF); lineas(camF, k, false); g.fillStyle = 'rgba(18,6,13,.72)'; g.fillRect(0, 0, W0, H0);
-          const e = Math.min(620 / im.width, 820 / im.height) * (1 + a * .04), w = im.width * e, h = im.height * e;
-          g.globalAlpha = Math.min(1, a * 5); g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 30; g.fillStyle = '#fff'; g.fillRect((W0 - w) / 2 - 14, CY - h / 2 - 14, w + 28, h + 28); g.restore();
-          g.drawImage(im, (W0 - w) / 2, CY - h / 2, w, h); g.globalAlpha = 1; titulo('Nuestros recuerdos 📸'); rotulo(k);
+          vidRecuerdo(g, f.im, pieDe(k, f.texto), a); titulo('Nuestros recuerdos 📸');
         } });
       });
     });
-    sueltas.forEach((im) => escenas.push({ s: 2.2, d: (a) => { fondo(); const e = Math.min(660 / im.width, 960 / im.height) * (1 + a * .04), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 660 - h / 2, w, h); g.globalAlpha = 1; titulo('Más recuerdos 📸'); } }));
+    sueltas.forEach((f) => escenas.push({ s: f.texto ? 3.6 : 2.2, d: (a) => { fondo(); vidRecuerdo(g, f.im, { texto: f.texto }, a); titulo('Más recuerdos 📸'); } }));
     const ult = cerca(v.length - 1, .25);
     deMapa(5, (a) => vuelo(ult, general, lim(a / .5)), (c, a) => {
       lineas(c, v.length - 1, false); pines(c, .8, -1);
-      g.globalAlpha = suave((a - .45) / .2); g.fillStyle = 'rgba(20,6,12,.85)'; caja(30, 1040, W0 - 60, 200, 28); g.fill();
-      texto('Esos son nuestros viajes ' + cual + ' 💖', 1115, 40, '#f6d78b'); g.globalAlpha = 1;
+      g.globalAlpha = suave((a - .45) / .2); g.fillStyle = 'rgba(20,6,12,.85)'; caja(30, 1000, W0 - 60, 260, 28); g.fill();
+      vidTexto(g, 'Esos son nuestros viajes ' + cual + ' 💖', 1070, 40, '#f6d78b');
+      vidTexto(g, 'Video hecho en Nuestro Rincón', 1186, 24, '#fff'); g.globalAlpha = 1;
     });
 
     /* ---- El mapa se descarga escena por escena (solo lo que se va a ver) y se libera lo viejo para no llenar la memoria ---- */
     const cargar = async (es) => {
       if (!es.camara) return;
       const usa = new Map(), pasos = Math.ceil(es.s * 30);
-      for (let i = 0; i <= pasos; i++) visibles(es.camara(i / pasos), (z, x, y) => usa.set(z + '/' + x + '/' + y, [z, x, y]));
-      const cola = [];
-      usa.forEach((t, clave) => { const ya = teselas.get(clave); if (ya) { teselas.delete(clave); teselas.set(clave, ya); } else cola.push([clave, t]); });
-      await Promise.all(Array.from({ length: 6 }, async () => {
-        while (cola.length && sigue()) {
-          const [clave, t] = cola.shift(), im = await img(vidTesela(op.base, t[0], t[1], t[2]), true);
-          if (im) teselas.set(clave, vidTinte(im, op.base));
-        }
-      }));
+      for (let i = 0; i <= pasos; i++) vidVisibles(op.base, es.camara(i / pasos), (z, x, y) => usa.set(z + '/' + x + '/' + y, [z, x, y]));
+      await vidTeselas(op.base, usa, teselas, sigue);
       for (const clave of teselas.keys()) { if (teselas.size <= 500) break; if (!usa.has(clave)) teselas.delete(clave); }
     };
     escenas.forEach((es) => { if (es.camara) es.antes = () => cargar(es); });
