@@ -252,7 +252,7 @@
   let cur = PAGE, admin = ss('hb_admin') === '1', adminKey = ss('hb_key');
   const F = { desde: '', hasta: '', lugar: '', cat: '', fav: false };
   let fotosTab = 'album', lugaresTab = 'cal', selLugar = '', pick = null, map = null, markers = {}, selMk = null, tick = null;
-  let lugListOpen = (() => { try { return localStorage.getItem('hb_lug_list') !== '0'; } catch (e) { return true; } })();
+  let lugListOpen = false;
   if (PAGE === 'fotos') { if (P.get('tab') === 'cal' || P.get('tab') === 'album') fotosTab = P.get('tab'); if (P.get('lugar')) F.lugar = P.get('lugar'); if (P.get('desde')) F.desde = P.get('desde'); if (P.get('hasta')) F.hasta = P.get('hasta'); }
   if (PAGE === 'lugares') { if (P.get('tab') === 'cal' || P.get('tab') === 'mapa') lugaresTab = P.get('tab'); if (P.get('lugar')) selLugar = P.get('lugar'); }
   const view = () => $('hb-view');
@@ -1136,7 +1136,7 @@
   function mapPinta(fit) {
     if (!map || !cluster || !window.L) return; cluster.clearLayers(); markers = {}; const pts = [];
     D.lugares.forEach((l) => {
-      if (!D.mapa_pines || !isFinite(l.lat) || !isFinite(l.lng)) return;
+      if (D.mapa_pines === false || !isFinite(l.lat) || !isFinite(l.lng)) return;
       if (mapYear && !placeDates(l).some((f) => String(f).slice(0, 4) === mapYear)) return;
       pts.push([l.lat, l.lng]);
       const mk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre, keyboard: true }); mk.bindTooltip(l.nombre, { direction: 'top', offset: [0, -50], className: 'lp-tip' });
@@ -1159,8 +1159,71 @@
     if (viajeOn) { viajeOn = false; clearTimeout(viajeT); if (b) b.textContent = '▶ Nuestro viaje'; return; }
     if (v.length < 2) { toast('Hacen falta al menos 2 lugares visitados con fecha'); return; }
     viajeOn = true; if (b) b.textContent = '⏹ Detener'; if (!routeLine) mapRuta(); let i = 0;
-    const paso = () => { if (!viajeOn || !map || cur !== 'lugares') { viajeOn = false; return; } if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje'; toast('Ese fue nuestro viaje 💖'); return; } showPlace(v[i].id); window.FX && FX.pagina && FX.pagina('rec'); i++; viajeT = setTimeout(paso, 3600); };
+    const vivo = () => { if (!viajeOn || !map || cur !== 'lugares' || !$('hb-map')) { viajeOn = false; return false; } return true; };
+    const ir = (id) => { const e = $(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    const luego = (ms, fn) => { viajeT = setTimeout(() => { if (vivo()) fn(); }, ms); };
+    const paso = () => {
+      if (i >= v.length) { viajeOn = false; const bb = $('hb-pl'); if (bb) bb.textContent = '▶ Nuestro viaje'; finViaje(v); return; }
+      ir('hb-map'); const l = v[i++];
+      luego(700, () => { showPlace(l.id, true); window.FX && FX.pagina && FX.pagina('rec');
+        luego(2200, () => { ir('hb-pd'); luego(3800, paso); }); });
+    };
     paso();
+  }
+  function finViaje(v) {
+    const cual = mapYear ? 'de ' + mapYear : 'de este año';
+    modal('<h3>💖 Esos son nuestros viajes ' + cual + '</h3><p class="hb-small">' + v.length + ' lugares juntos.</p><button class="hb-btn" id="vj-g" type="button">🎬 Generar video</button><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
+    $('vj-x').onclick = closeModal; $('vj-g').onclick = () => videoViaje(v, cual);
+  }
+  /* Video del recorrido: se dibuja en un lienzo y se graba en el propio dispositivo. */
+  async function videoViaje(v, cual) {
+    const W0 = 720, H0 = 1280;
+    const tipo = window.MediaRecorder && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!tipo || !HTMLCanvasElement.prototype.captureStream) { toast('Este navegador no permite crear videos. Prueba con Chrome.'); return; }
+    modal('<h3>🎬 Tu video</h3><p class="hb-small" id="vj-e">Preparando fotos y mapas… no salgas de esta pantalla.</p><canvas id="vj-c" width="720" height="1280" style="display:block;margin:0 auto;height:45vh;max-width:100%;border-radius:12px;background:#17080f"></canvas><div id="vj-r"></div><button class="hb-btn ghost" id="vj-x" type="button">Cerrar</button>');
+    let cancelado = false; const cv = $('vj-c'), g = cv.getContext('2d');
+    $('vj-x').onclick = () => { cancelado = true; closeModal(); };
+    const sigue = () => !cancelado && cv.isConnected && cv.getClientRects().length > 0;
+    const img = (src, cors) => new Promise((res) => { if (!src) return res(null); const im = new Image(); if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'origin'; } const t = setTimeout(() => res(null), 12000); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = src; });
+    const drive = async (id) => { let d = await idb.get(id); if (!d) { const j = await api('GET', { action: 'foto_drive', id }).catch(() => null); d = j && j.ok ? j.data : null; if (d && d.length < 450000) idb.set(id, d); } return d; };
+    const foto = async (p) => { if (!/^drive_/.test(p.archivo)) return img(FOTOS_DIR + encodeURIComponent(p.archivo)); let d = await drive(p.archivo.slice(6)); if (!d && p.miniatura) d = await drive(p.miniatura); return img(d); };
+    const mapa = async (l) => {
+      const c = document.createElement('canvas'); c.width = W0; c.height = H0; const x = c.getContext('2d'), z = 15, n = Math.pow(2, z), r = l.lat * Math.PI / 180;
+      const px = (l.lng + 180) / 360 * n * 256, py = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * 256, x0 = px - W0 / 2, y0 = py - H0 / 2, ts = [];
+      for (let tx = Math.floor(x0 / 256); tx * 256 < x0 + W0; tx++) for (let ty = Math.floor(y0 / 256); ty * 256 < y0 + H0; ty++) ts.push(img('https://tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png?video', true).then((im) => { if (im) x.drawImage(im, tx * 256 - x0, ty * 256 - y0); }));
+      await Promise.all(ts); return c;
+    };
+    const texto = (t, y, tam, color) => { g.textAlign = 'center'; g.fillStyle = color || '#fff'; g.font = '700 ' + tam + 'px system-ui, sans-serif'; const L = []; String(t).split(' ').forEach((w) => { const u = L.length ? L[L.length - 1] + ' ' + w : w; if (L.length && g.measureText(u).width <= W0 - 80) L[L.length - 1] = u; else L.push(w); }); L.forEach((q, k) => g.fillText(q, W0 / 2, y + k * tam * 1.2, W0 - 60)); };
+    const fondo = () => { g.fillStyle = '#17080f'; g.fillRect(0, 0, W0, H0); };
+    const escenas = [{ s: 2.5, d: () => { fondo(); texto('Nuestro viaje', 580, 72, '#f6d78b'); texto('💖', 700, 80); } }];
+    for (let k = 0; k < v.length; k++) {
+      if (!sigue()) return;
+      $('vj-e').textContent = 'Preparando lugar ' + (k + 1) + ' de ' + v.length + '…';
+      const l = v[k], f = placeDates(l)[0], m = await mapa(l);
+      const fs = (await Promise.all(photos().filter((p) => p.lugar_id === l.id).slice(0, 3).map(foto))).filter(Boolean);
+      const rotulo = () => { g.fillStyle = 'rgba(20,6,12,.75)'; g.fillRect(0, 1010, W0, 270); texto(l.nombre, 1080, 44); texto(fmtDate(f), 1210, 30, '#f6d78b'); };
+      escenas.push({ s: 2.5, d: (a) => { const e = 1 + a * .25; g.drawImage(m, (W0 - W0 * e) / 2, (H0 - H0 * e) / 2, W0 * e, H0 * e); texto('📍', 660, 80); rotulo(); g.fillStyle = '#fff'; g.font = '20px system-ui'; g.textAlign = 'right'; g.fillText('© OpenStreetMap', W0 - 12, 28); } });
+      fs.forEach((im) => escenas.push({ s: 2.2, d: (a) => { fondo(); const e = Math.min(680 / im.width, 920 / im.height) * (1 + a * .05), w = im.width * e, h = im.height * e; g.globalAlpha = Math.min(1, a * 5); g.drawImage(im, (W0 - w) / 2, 520 - h / 2, w, h); g.globalAlpha = 1; rotulo(); } }));
+    }
+    escenas.push({ s: 3.5, d: () => { fondo(); texto('Esos son nuestros viajes ' + cual, 560, 56, '#f6d78b'); texto('💖', 820, 90); } });
+    if (!sigue()) return;
+    $('vj-e').textContent = 'Grabando el video… no salgas de esta pantalla.';
+    escenas[0].d(0);
+    const trozos = [], rec = new MediaRecorder(cv.captureStream(30), { mimeType: tipo, videoBitsPerSecond: 4000000 });
+    rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
+    const fin = new Promise((res) => { rec.onstop = res; }); rec.start();
+    for (const es of escenas) {
+      const t0 = performance.now(); let a = 0;
+      while (a < 1 && sigue()) { a = Math.min(1, (performance.now() - t0) / (es.s * 1000)); es.d(a); await new Promise((r) => setTimeout(r, 33)); }
+    }
+    rec.stop(); await fin;
+    if (!sigue()) return;
+    const ext = tipo.indexOf('mp4') >= 0 ? 'mp4' : 'webm', blob = new Blob(trozos, { type: tipo.split(';')[0] }), nombre = 'nuestro-viaje.' + ext;
+    $('vj-e').textContent = '¡Listo! Ya puedes guardar tu video.';
+    $('vj-r').innerHTML = '<a class="hb-btn" id="vj-d" style="text-decoration:none;display:block;text-align:center">⬇️ Descargar video</a>';
+    $('vj-d').href = URL.createObjectURL(blob); $('vj-d').download = nombre;
+    const file = new File([blob], nombre, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { const c = document.createElement('button'); c.className = 'hb-btn ghost'; c.type = 'button'; c.textContent = '📤 Compartir'; c.onclick = () => navigator.share({ files: [file] }).catch(() => {}); $('vj-r').appendChild(c); }
   }
   function bindMapCtl() {
     const sb = $('hb-sat'); if (sb) sb.onclick = () => mapBaseSet(MAP_ORD[(MAP_ORD.indexOf(mapBase) + 1) % MAP_ORD.length]);
@@ -1168,7 +1231,7 @@
     const rt = $('hb-rt'); if (rt) rt.onclick = () => mapRuta(false);
     const pl = $('hb-pl'); if (pl) pl.onclick = mapViaje;
   }
-  function showPlace(id) {
+  function showPlace(id, quieto) {
     const l = lugarById(id); if (!l) return; selLugar = id;
     $('hb-ll').querySelectorAll('.hb-item').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
     const gm = $('hb-gm'); if (gm) gm.src = gmapSrc(l, gmSat);
@@ -1179,7 +1242,7 @@
       if (!markers[id] && window.L) selMk = window.L.marker([l.lat, l.lng], { icon: pinIcon(l), title: l.nombre }).addTo(map);
     }
     const d = $('hb-pd'); d.style.display = 'block'; d.innerHTML = placeCard(l); bindPlace(d, l);
-    if (!pick) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!pick && !quieto) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   function editLugar(l, keep) {
     const draft = keep ? l : { id: l ? l.id : '', nombre: l ? l.nombre : '', lat: l ? String(l.lat) : '', lng: l ? String(l.lng) : '', fechas: l ? l.fechas.join(', ') : '', nota: l ? l.nota : '', estado: l && l.estado === 'por_visitar' ? 'por_visitar' : 'visitado' };
@@ -1652,7 +1715,7 @@
     h.innerHTML = '<div class="hb-card"><h3>💌 Calendario de cartas</h3><p class="hb-small">' + fmtDate(L.inicio) + ' → ' + fmtDate(L.fin) + ' · <b>' + leidas.length + '</b> abiertas de ' + disp.length + ' disponibles · ' + fut + ' por llegar</p><p class="hb-small">✅ abierta · 💌 sin abrir · 👀 futura (solo tú la ves) · 🔐 bloqueada por ti hasta habilitarla · 🔒 sin escribir · toca un día para ver la carta</p><div id="ad-cal"></div></div>' +
       (A.resp ? adRespuestas(A.resp).replace('Respuestas de ella', 'Respuestas de ella a las cartas') : '') +
       '<div class="hb-card"><h3>🕘 Últimas lecturas</h3>' + (rec.length ? rec.map((c) => '<button class="hb-item" type="button" data-pv="' + c.fecha + '">' + fmtDate(c.fecha) + ' · ' + esc(c.titulo || '') + '<small>' + (c.veces > 1 ? 'la abrió ' + c.veces + ' veces · ' : '') + 'última vez: ' + esc(fmtTs(c.ultima)) + '</small></button>').join('') : '<p class="hb-small">Todavía no hay lecturas registradas.</p>') + '</div>' +
-      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><a class="hb-btn ghost" style="text-decoration:none" href="adviento.html">🎄 Editar adviento</a><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
+      '<div class="ad-quick"><button class="hb-btn" id="ac-imp" type="button">📥 Importar cartas</button><button class="hb-btn ghost" id="ac-reg" type="button">🎁 Calendario del regalo</button><button class="hb-btn ghost" id="ac-ca" type="button">✉️ Ver como ella</button><a class="hb-btn" href="adviento.html" style="text-decoration:none;text-align:center">🎄 Calendario de adviento</a></div>';
     wireAdCards(h);
     calendar($('ad-cal'), (k) => { const c = by[k]; if (!c) return k >= L.inicio && k <= L.fin ? '🔒' : ''; if (!c.escrita) return '🔒'; if (c.bloqueada) return '🔐'; if (c.futura) return '👀'; return c.leida ? '✅' : '💌'; }, (k) => { if (by[k] && by[k].escrita) previewCarta(k); else if (k >= L.inicio && k <= L.fin) editCarta(k).then(adRefresh); }, { y: base[0], m: base[1] - 1 });
     h.querySelectorAll('[data-pv]').forEach((b) => b.onclick = () => previewCarta(b.dataset.pv));
